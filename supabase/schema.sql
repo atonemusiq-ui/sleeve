@@ -239,6 +239,9 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Trigger-only: never callable through the API (/rest/v1/rpc).
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
 -- ============================================================================
 -- Storage: two buckets —
 --   track-audio  (private) the actual paid audio file. No public policy;
@@ -1742,6 +1745,10 @@ begin
   return new;
 end;
 $$;
+
+-- Trigger-only: never callable through the API (/rest/v1/rpc). Triggers still
+-- fire normally; EXECUTE is only checked when the trigger is created.
+revoke execute on function assign_founding_spot() from public, anon, authenticated;
 
 drop trigger if exists on_artist_created_assign_founding on artists;
 create trigger on_artist_created_assign_founding
