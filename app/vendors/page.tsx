@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { VENDOR_CATEGORIES, isVendorCategory, vendorCategoryLabel } from "@/lib/vendors";
+import { VENDOR_CATEGORIES, VENDOR_RATE_PERCENT, isVendorCategory, vendorCategoryLabel } from "@/lib/vendors";
+import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
 
@@ -43,10 +44,18 @@ export default async function VendorsPage({ searchParams }: { searchParams: { c?
         <span className="self-start font-mono text-xs tracking-widest uppercase px-3 py-1 rounded-full bg-flame text-ink font-medium">
           🛍️ Fyby Vendors
         </span>
-        <h1 className="font-display text-4xl font-bold leading-tight">Find the people who can make it happen.</h1>
+        <h1 className="font-display text-4xl sm:text-5xl font-bold leading-tight">
+          Welcome to Fyby Vendors. <span className="text-gold">Find the people who make it happen.</span>
+        </h1>
         <p className="text-paper/70 max-w-2xl">
-          Photographers, caterers, DJs, clothing brands, studios and more, all on Fyby. Pick what you need below.
+          Photographers, caterers, DJs, clothing brands, studios and more: real local businesses, right here on Fyby.
+          Browse, pick what you need, and order safely through Fyby checkout.
         </p>
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-paper/60">
+          <li>🔒 Secure checkout by Stripe</li>
+          <li>🧾 Receipt for every order</li>
+          <li>🤝 Fyby support on every order</li>
+        </ul>
         <form className="flex gap-2 max-w-lg mt-1">
           {category && <input type="hidden" name="c" value={category} />}
           <input
@@ -119,16 +128,43 @@ export default async function VendorsPage({ searchParams }: { searchParams: { c?
         </div>
       )}
 
-      <section className="border border-flame/30 bg-flame/5 rounded-xl px-6 py-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl text-flame">Sell on Fyby</h2>
-          <p className="font-mono text-xs text-paper/70 mt-1">
-            $25/month + 12% per sale. Less than Amazon, and no listing, storage or fulfillment fees.
-          </p>
+      <section className="grid sm:grid-cols-3 gap-4">
+        {[
+          { n: "1", t: "Browse", d: "Search or pick a category to find the right vendor near you." },
+          { n: "2", t: "Order on Fyby", d: "Buy a product or book a service with secure Fyby checkout." },
+          { n: "3", t: "Get it done", d: "Products ship to your door. For services, the vendor contacts you to schedule." },
+        ].map((s) => (
+          <div key={s.n} className="border border-paper/15 rounded-xl p-5 bg-paper/5">
+            <p className="font-mono text-xs text-gold">STEP {s.n}</p>
+            <p className="font-display text-lg mt-1">{s.t}</p>
+            <p className="text-paper/70 text-sm mt-1">{s.d}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="border border-flame/30 bg-flame/5 rounded-2xl px-6 py-6 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl text-flame">Own a business? Sell on Fyby.</h2>
+            <p className="text-paper/80 mt-1 max-w-2xl">
+              Get your own storefront page, reach the Fyby music community, and get paid straight to your bank.
+              Set up takes about 10 minutes, just like an artist page.
+            </p>
+          </div>
+          <Link href="/signup?role=vendor" className="px-5 py-2.5 rounded-full bg-flame text-ink font-semibold hover:bg-gold">
+            Become a vendor
+          </Link>
         </div>
-        <Link href="/signup?role=vendor" className="px-5 py-2.5 rounded-full bg-flame text-ink font-semibold hover:bg-gold">
-          Become a vendor
-        </Link>
+        <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 font-mono text-xs text-paper/70">
+          <li>✓ Your own page with logo, photos and your website link</li>
+          <li>✓ Sell products (you set shipping) or book services</li>
+          <li>✓ Payouts through Stripe to your bank or debit card</li>
+          <li>✓ No listing, storage or fulfillment fees</li>
+        </ul>
+        <p className="font-mono text-[11px] text-paper/50">
+          Pricing: {formatPlanPrice(VENDOR_PLAN.priceCents)}/month Vendor Pro plan + {VENDOR_RATE_PERCENT}% of each sale made
+          through Fyby. Sales tax and shipping are paid by the customer.
+        </p>
       </section>
     </main>
   );

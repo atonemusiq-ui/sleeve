@@ -51,8 +51,17 @@ export default async function VendorPage({ params }: { params: { id: string } })
   const live = vendor.plan_status === "active" && vendor.is_active;
   const canSell = live && Boolean(vendor.stripe_account_id);
 
+  const cover = products.find((p: any) => p.image_urls?.[0])?.image_urls?.[0] ?? null;
+  const websiteHost = (() => {
+    try {
+      return vendor.website_url ? new URL(vendor.website_url).hostname.replace(/^www\./, "") : null;
+    } catch {
+      return null;
+    }
+  })();
+
   return (
-    <main className="max-w-5xl mx-auto px-6 py-10 flex flex-col gap-8">
+    <main className="max-w-5xl lg:max-w-6xl mx-auto px-6 lg:px-8 py-8 flex flex-col gap-10">
       {isOwner && !live && (
         <p className="font-mono text-xs text-rust border border-rust/40 rounded px-4 py-3">
           Only you can see this page until your Vendor Pro plan is active.{" "}
@@ -60,88 +69,141 @@ export default async function VendorPage({ params }: { params: { id: string } })
         </p>
       )}
 
-      <section className="flex flex-wrap items-start gap-5">
-        <div className="w-24 h-24 rounded-xl overflow-hidden bg-paper/10 border border-paper/15 flex-shrink-0 flex items-center justify-center">
-          {vendor.logo_url ? (
+      {/* Hero: same feel as an artist page. A banner from the vendor's own
+          product photo, then logo, name, what they do and where. */}
+      <section className="relative rounded-2xl overflow-hidden border border-paper/15">
+        <div className="h-40 sm:h-56 bg-gradient-to-br from-flame/40 via-gold/20 to-ink">
+          {cover && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={vendor.logo_url} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <span className="text-3xl">🛍️</span>
+            <img src={cover} alt="" className="w-full h-full object-cover opacity-60" />
           )}
         </div>
-        <div className="flex-1 min-w-[14rem]">
-          <Link href="/vendors" className="font-mono text-xs text-paper/50 hover:text-gold">
-            &larr; Fyby Vendors
-          </Link>
-          <h1 className="font-display text-3xl text-gold mt-1">{vendor.business_name}</h1>
-          {vendor.tagline && <p className="text-paper/70 mt-1">{vendor.tagline}</p>}
-          <p className="font-mono text-xs text-paper/50 mt-2">{vendor.city}</p>
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {(vendor.categories ?? []).map((c: string) => (
-              <Link key={c} href={`/vendors?c=${c}`} className="font-mono text-[11px] px-2.5 py-1 rounded-full border border-paper/20 text-paper/70 hover:border-gold/50">
-                {vendorCategoryLabel(c)}
-              </Link>
-            ))}
+        <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-transparent" aria-hidden />
+        <div className="relative -mt-16 px-6 pb-6 flex flex-wrap items-end gap-5">
+          <div className="w-28 h-28 rounded-2xl overflow-hidden bg-ink border-4 border-ink shadow-xl flex-shrink-0 flex items-center justify-center">
+            {vendor.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={vendor.logo_url} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-4xl">🛍️</span>
+            )}
           </div>
-          {vendor.website_url && (
-            <a
-              href={vendor.website_url}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="inline-block mt-4 font-mono text-xs px-3 py-2 rounded border border-gold/40 text-gold hover:bg-gold/10"
-            >
-              Visit website ↗
-            </a>
-          )}
-          {isOwner && (
-            <Link href="/vendor" className="inline-block mt-4 ml-2 font-mono text-xs px-3 py-2 rounded border border-paper/20 text-paper/70 hover:bg-paper/10">
-              Edit in Vendor portal
+          <div className="flex-1 min-w-[14rem]">
+            <Link href="/vendors" className="font-mono text-xs text-paper/60 hover:text-gold">
+              &larr; Fyby Vendors
             </Link>
-          )}
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-paper mt-1">{vendor.business_name}</h1>
+            {vendor.tagline && <p className="text-paper/80 mt-1">{vendor.tagline}</p>}
+            <p className="font-mono text-xs text-paper/60 mt-2">
+              {[vendor.city ? `📍 ${vendor.city}` : null, live ? "✓ Fyby Vendor" : null].filter(Boolean).join("  ·  ")}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {products.length > 0 && (
+              <a href="#shop" className="font-mono text-sm px-4 py-2.5 rounded-full bg-gold text-ink font-semibold hover:opacity-90">
+                Shop on Fyby
+              </a>
+            )}
+            {isOwner && (
+              <Link href="/vendor" className="font-mono text-xs px-3 py-2.5 rounded-full border border-paper/30 text-paper/80 hover:bg-paper/10">
+                Edit in Vendor portal
+              </Link>
+            )}
+          </div>
         </div>
       </section>
 
-      {vendor.bio && <p className="text-paper/80 whitespace-pre-line max-w-3xl">{vendor.bio}</p>}
-
-      <section className="flex flex-col gap-4">
-        <h2 className="font-display text-xl">Products &amp; services</h2>
-        {products.length === 0 && <p className="font-mono text-sm text-paper/50">Nothing listed yet.</p>}
-        <div className="grid sm:grid-cols-2 gap-5">
-          {products.map((p: any) => (
-            <article key={p.id} className="border border-paper/15 rounded-xl overflow-hidden bg-paper/5 flex flex-col">
-              <div className="aspect-[4/3] bg-paper/10 flex overflow-x-auto snap-x snap-mandatory">
-                {(p.image_urls ?? []).map((url: string) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={url} src={url} alt="" className="w-full h-full object-cover flex-shrink-0 snap-center" />
-                ))}
-              </div>
-              <div className="p-4 flex flex-col gap-2 flex-1">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-display text-lg">{p.title}</h3>
-                  <span className="font-mono text-lg text-forest flex-shrink-0">{formatCents(p.price_cents)}</span>
-                </div>
-                <p className="font-mono text-[11px] text-paper/50">
-                  {p.kind === "service"
-                    ? "🗓️ Service · the vendor contacts you to schedule"
-                    : `📦 Ships · ${p.shipping_cents > 0 ? `${formatCents(p.shipping_cents)} shipping` : "free shipping"}`}
-                  {(p.image_urls ?? []).length > 1 && " · swipe for more photos"}
-                </p>
-                {p.description && <p className="text-paper/70 text-sm whitespace-pre-line">{p.description}</p>}
-                <div className="mt-auto pt-2">
-                  {isOwner ? (
-                    <p className="font-mono text-xs text-gold">★ Your listing</p>
-                  ) : canSell ? (
-                    <VendorBuyForm productId={p.id} isService={p.kind === "service"} />
-                  ) : (
-                    <p className="font-mono text-xs text-paper/50">Not taking orders right now.</p>
-                  )}
-                </div>
-              </div>
-            </article>
+      {(vendor.categories ?? []).length > 0 && (
+        <div className="flex flex-wrap gap-1.5 -mt-4">
+          {(vendor.categories ?? []).map((c: string) => (
+            <Link key={c} href={`/vendors?c=${c}`} className="font-mono text-[11px] px-2.5 py-1 rounded-full border border-paper/20 text-paper/70 hover:border-gold/50">
+              {vendorCategoryLabel(c)}
+            </Link>
           ))}
         </div>
-        <p className="font-mono text-[11px] text-paper/50">{VENDOR_BUYER_NOTE}</p>
-      </section>
+      )}
+
+      <div className="grid lg:grid-cols-[1fr_20rem] gap-8 items-start">
+        {/* Listings */}
+        <section id="shop" className="flex flex-col gap-4 scroll-mt-24">
+          <h2 className="font-display text-2xl">Products &amp; services</h2>
+          {products.length === 0 && <p className="font-mono text-sm text-paper/50">Nothing listed yet. Check back soon.</p>}
+          <div className="grid sm:grid-cols-2 gap-5">
+            {products.map((p: any) => (
+              <article key={p.id} className="border border-paper/15 rounded-xl overflow-hidden bg-paper/5 flex flex-col hover:border-gold/40 transition-colors">
+                <div className="aspect-[4/3] bg-paper/10 flex overflow-x-auto snap-x snap-mandatory">
+                  {(p.image_urls ?? []).map((url: string) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={url} src={url} alt="" className="w-full h-full object-cover flex-shrink-0 snap-center" />
+                  ))}
+                </div>
+                <div className="p-4 flex flex-col gap-2 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="font-display text-lg">{p.title}</h3>
+                    <span className="font-mono text-lg text-forest flex-shrink-0">{formatCents(p.price_cents)}</span>
+                  </div>
+                  <p className="font-mono text-[11px] text-paper/50">
+                    {p.kind === "service"
+                      ? "🗓️ Service · the vendor contacts you to schedule"
+                      : `📦 Ships · ${p.shipping_cents > 0 ? `${formatCents(p.shipping_cents)} shipping` : "free shipping"}`}
+                    {(p.image_urls ?? []).length > 1 && " · swipe for more photos"}
+                  </p>
+                  {p.description && <p className="text-paper/70 text-sm whitespace-pre-line">{p.description}</p>}
+                  <div className="mt-auto pt-2">
+                    {isOwner ? (
+                      <p className="font-mono text-xs text-gold">★ Your listing</p>
+                    ) : canSell ? (
+                      <VendorBuyForm productId={p.id} isService={p.kind === "service"} />
+                    ) : (
+                      <p className="font-mono text-xs text-paper/50">Not taking orders right now.</p>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+          <p className="font-mono text-[11px] text-paper/50">{VENDOR_BUYER_NOTE}</p>
+        </section>
+
+        {/* Sidebar: about, website, and why to order here */}
+        <aside className="flex flex-col gap-5 lg:sticky lg:top-24">
+          {vendor.bio && (
+            <div className="border border-paper/15 rounded-xl p-5 bg-paper/5">
+              <h2 className="font-display text-lg mb-2">About {vendor.business_name}</h2>
+              <p className="text-paper/80 text-sm whitespace-pre-line">{vendor.bio}</p>
+            </div>
+          )}
+
+          {vendor.website_url && (
+            <div className="border border-paper/15 rounded-xl p-5 bg-paper/5">
+              <h2 className="font-display text-lg mb-1">Website</h2>
+              <p className="font-mono text-xs text-paper/60 mb-3">Learn more about {vendor.business_name}.</p>
+              <a
+                href={vendor.website_url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="inline-block font-mono text-xs px-3 py-2 rounded-full border border-gold/40 text-gold hover:bg-gold/10 break-all"
+              >
+                {websiteHost ?? "Visit website"} ↗
+              </a>
+            </div>
+          )}
+
+          <div className="border border-gold/30 rounded-xl p-5 bg-gold/5">
+            <h2 className="font-display text-lg text-gold mb-2">Why order through Fyby</h2>
+            <ul className="text-sm text-paper/80 flex flex-col gap-1.5">
+              <li>🔒 Secure checkout. Your card is handled by Stripe, never shared.</li>
+              <li>🧾 Order receipt and a record of every purchase.</li>
+              <li>🤝 Fyby support if something goes wrong with your order.</li>
+              <li>💸 You support a local business and the Fyby music community.</li>
+            </ul>
+            <p className="font-mono text-[11px] text-paper/50 mt-3">
+              Only orders placed and paid on Fyby are covered by Fyby checkout and support. Purchases made on outside
+              websites are between you and the vendor.
+            </p>
+          </div>
+        </aside>
+      </div>
     </main>
   );
 }
