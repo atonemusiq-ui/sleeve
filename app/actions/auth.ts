@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { SOURCE_COOKIE, parseSignupSource } from "@/lib/signupSource";
 import { siteOrigin } from "@/lib/siteUrl";
+import { TOO_MANY_ATTEMPTS, emailKey, ipLimit, loginLimits, withinLimits } from "@/lib/security/rateLimit";
 
 export async function signup(formData: FormData) {
   const email = formData.get("email") as string;
@@ -22,6 +23,11 @@ export async function signup(formData: FormData) {
   // Fans can opt in to verifying their email with a code at signup (the
   // checkbox on /signup). Artists always do — see verifyEmailCode below.
   const fanWantsCode = formData.get("verifyEmail") === "on";
+
+  // Brute-force / spam protection (lib/security/rateLimit.ts).
+  if (!(await withinLimits(ipLimit("signup", 5, 10 * 60)))) {
+    return redirect(`/signup?error=${encodeURIComponent(TOO_MANY_ATTEMPTS)}`);
+  }
 
   const supabase = createClient();
   const admin = createServiceRoleClient();
@@ -182,6 +188,15 @@ export async function verifyEmailCode(formData: FormData) {
     redirect(verifyEmailUrl(email, next, { error: "Enter the code from your email." }));
   }
 
+  if (
+    !(await withinLimits([
+      ...ipLimit("verify_code", 10, 10 * 60),
+      { bucket: `verify_code:email:${emailKey(email)}`, limit: 10, windowSeconds: 10 * 60 },
+    ]))
+  ) {
+    redirect(verifyEmailUrl(email, next, { error: TOO_MANY_ATTEMPTS }));
+  }
+
   const supabase = createClient();
   const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
 
@@ -220,6 +235,10 @@ export async function resendEmailCode(formData: FormData) {
     redirect(alreadyVerifiedLoginUrl(email, next));
   }
 
+  if (!(await withinLimits(ipLimit("resend_code", 5, 10 * 60)))) {
+    redirect(verifyEmailUrl(email, next, { error: TOO_MANY_ATTEMPTS }));
+  }
+
   const supabase = createClient();
   const { error } = await supabase.auth.resend({ type: "signup", email });
 
@@ -235,6 +254,11 @@ export async function login(formData: FormData) {
   const email = formData.get("email") as string;
   const password = formData.get("password") as string;
   const next = formData.get("next") as string | null;
+
+  if (!(await withinLimits(loginLimits("login", email)))) {
+    const nextQuery = next && next.startsWith("/") ? `&next=${encodeURIComponent(next)}` : "";
+    return redirect(`/login?error=${encodeURIComponent(TOO_MANY_ATTEMPTS)}${nextQuery}`);
+  }
 
   const supabase = createClient();
 
@@ -268,6 +292,10 @@ export async function logout() {
 
 export async function requestPasswordReset(formData: FormData) {
   const email = formData.get("email") as string;
+
+  if (!(await withinLimits(ipLimit("password_reset", 5, 10 * 60)))) {
+    redirect(`/forgot-password?message=${encodeURIComponent(TOO_MANY_ATTEMPTS)}`);
+  }
 
   const supabase = createClient();
   const siteUrl = siteOrigin();

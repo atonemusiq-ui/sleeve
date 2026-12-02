@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { loginLimits, withinLimits } from "@/lib/security/rateLimit";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -24,6 +25,9 @@ export async function adminLogin(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) loginError("Enter your admin email and password.");
+  if (!(await withinLimits(loginLimits("admin_login", email)))) {
+    loginError("Too many attempts. Please wait a few minutes and try again.");
+  }
 
   // Check the team list first so we don't even attempt a sign-in for
   // someone who isn't on it.
