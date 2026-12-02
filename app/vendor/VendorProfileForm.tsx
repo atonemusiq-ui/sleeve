@@ -107,7 +107,7 @@ export default function VendorProfileForm({ vendor }: { vendor: Vendor }) {
           inputMode="url"
           className={input}
         />
-        <p className="font-mono text-[11px] text-paper/50 mt-1">Shown on your Fyby page and the Fyby advertising page.</p>
+        <p className="font-mono text-[11px] text-paper/50 mt-1">Shown on your Fyby page and the Fyby advertising page so customers can learn more about you. Orders for anything you list on Fyby go through Fyby checkout.</p>
       </div>
 
       <fieldset>

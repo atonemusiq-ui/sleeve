@@ -113,8 +113,50 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
         <Stat label="Earned" value={formatCents(earnedCents)} />
       </div>
 
+      {/* Setup progress: the vendor version of an artist's getting-started
+          steps. Each check reads the real account state. */}
+      {(() => {
+        const steps = [
+          { done: vendor.plan_status === "active", label: "Start your Vendor Pro plan", href: "#plan" },
+          { done: Boolean(vendor.stripe_account_id), label: "Connect Stripe to get paid", href: "#payouts" },
+          {
+            done: Boolean(vendor.business_name && vendor.tagline && vendor.city && vendor.categories?.length),
+            label: "Fill in your profile (name, tagline, city, what you do)",
+            href: "#profile",
+          },
+          { done: Boolean(vendor.logo_url), label: "Upload your logo", href: "#profile" },
+          { done: Boolean(vendor.website_url), label: "Add your website link", href: "#profile" },
+          { done: (products ?? []).length > 0, label: "Add your first product or service", href: "#products" },
+        ];
+        const doneCount = steps.filter((s) => s.done).length;
+        if (doneCount === steps.length) return null;
+        return (
+          <section className="border border-gold/30 rounded-xl px-6 py-5 mb-6 bg-gold/5">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="font-display text-xl text-gold">Welcome! Let&apos;s get your shop ready</h2>
+              <span className="font-mono text-xs text-paper/60">
+                {doneCount} of {steps.length} done
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-paper/10 mt-3 overflow-hidden">
+              <div className="h-full bg-gold" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+            </div>
+            <ul className="grid sm:grid-cols-2 gap-2 mt-4">
+              {steps.map((s) => (
+                <li key={s.label}>
+                  <a href={s.href} className={`font-mono text-xs flex items-center gap-2 ${s.done ? "text-forest" : "text-paper/80 hover:text-gold"}`}>
+                    <span aria-hidden>{s.done ? "✅" : "⬜"}</span>
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })()}
+
       {/* Step 1: plan */}
-      <section className="border border-flame/40 rounded-lg px-6 py-5 mb-6 bg-flame/5">
+      <section id="plan" className="border border-flame/40 rounded-lg px-6 py-5 mb-6 bg-flame/5 scroll-mt-24">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg text-flame">
@@ -145,7 +187,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
       </section>
 
       {/* Step 2: payouts */}
-      <section className="border border-paper/15 rounded-lg px-6 py-5 mb-6 bg-paper/5">
+      <section id="payouts" className="border border-paper/15 rounded-lg px-6 py-5 mb-6 bg-paper/5 scroll-mt-24">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg">2. Get paid</h2>
@@ -182,6 +224,26 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
       >
         <VendorProductManager vendorId={vendor.id} products={(products ?? []) as any} />
       </CollapsibleSection>
+
+      <section className="border border-paper/15 rounded-lg px-6 py-5 mb-6 bg-paper/5">
+        <h2 className="font-display text-lg">How selling on Fyby works</h2>
+        <ul className="font-mono text-xs text-paper/70 mt-2 flex flex-col gap-1.5 max-w-3xl">
+          <li>
+            • Every sale made through Fyby: Fyby keeps {VENDOR_RATE_PERCENT}% of the item price. You get the rest plus
+            100% of the shipping the customer paid.
+          </li>
+          <li>• {VENDOR_BUYER_NOTE}</li>
+          <li>
+            • Customers who find you on Fyby should order on Fyby. That&apos;s how they get secure checkout and Fyby
+            support, and how Fyby stays free of listing fees for you. Please don&apos;t move Fyby customers to outside
+            payment (cash apps, invoices or your own checkout) to avoid the fee.
+          </li>
+          <li>
+            • Your website link is there so customers can learn more about you. Orders and payments for anything listed
+            on your Fyby page should go through Fyby.
+          </li>
+        </ul>
+      </section>
 
       <CollapsibleSection id="orders" title={`Orders${openOrders ? ` (${openOrders} to fulfill)` : ""}`} defaultOpen={openOrders > 0}>
         <VendorOrders orders={(orders ?? []) as any} />
