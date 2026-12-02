@@ -7,6 +7,7 @@ import { PREMIERE_TIERS, isPremiereTier } from "@/lib/radio";
 import { videoPremiereWindow } from "@/lib/fybyTvServer";
 import { premiereWindow } from "@/lib/radioPremiere";
 import { sendArtistSaleEmail, sendGiftClaimEmail } from "@/lib/email";
+import { siteOrigin } from "@/lib/siteUrl";
 import { LICENSE_TIERS, isLicenseTier } from "@/lib/licensing";
 import { handleVendorCheckout } from "@/lib/vendorOrders";
 import { handleMerchCheckout, reverseMerchOrders, setMerchDisputeStatus } from "@/lib/merchFulfillment";
@@ -34,7 +35,9 @@ async function emailArtistAboutSale(
       .select("display_name")
       .eq("id", artistUserId)
       .maybeSingle();
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.getfyby.com";
+    // siteOrigin() uses the trusted host Stripe posted to (www.getfyby.com),
+    // so the dashboard link is right even if NEXT_PUBLIC_SITE_URL is wrong.
+    const siteUrl = siteOrigin();
     await sendArtistSaleEmail({
       to,
       artistName: ((profile as any)?.display_name ?? "there").trim(),
