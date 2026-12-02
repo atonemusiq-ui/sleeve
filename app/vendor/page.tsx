@@ -7,6 +7,8 @@ import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
 import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents } from "@/lib/vendors";
 import { startVendorPlanCheckout } from "@/app/actions/vendors";
 import { connectVendorStripeAccount } from "@/app/actions/stripe-connect";
+import { settleOwedToVendor } from "@/lib/stripe/owed";
+import { payoutsReady } from "@/lib/stripe/accountStatus";
 import VendorProfileForm from "./VendorProfileForm";
 import VendorProductManager from "./VendorProductManager";
 import VendorOrders from "./VendorOrders";
@@ -57,6 +59,12 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     vendor = created;
   }
   if (!vendor) redirect("/");
+
+  // Orders taken before this vendor could receive payouts are paid
+  // automatically once Stripe setup is finished (lib/stripe/owed.ts).
+  if (await payoutsReady(vendor.stripe_account_id)) {
+    await settleOwedToVendor(vendor.id);
+  }
 
   const [{ data: products }, { data: orders }] = await Promise.all([
     admin

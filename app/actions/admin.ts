@@ -241,3 +241,26 @@ export async function unfreezeTrack(formData: FormData) {
   revalidatePath("/ai-music");
   revalidatePath(`/artists/${track.artist_id}`);
 }
+
+// Back office "Pay now" for money owed to an artist (lib/stripe/owed.ts).
+// Same transfers the artist's own dashboard sends automatically; this lets
+// the team push it without waiting for the artist to log in.
+export async function payOwedToArtist(formData: FormData) {
+  const me = await requireAdmin();
+  const artistId = String(formData.get("artistId") ?? "");
+  if (!artistId) throw new Error("Missing artist.");
+  const { settleOwedToArtist, totalCents } = await import("@/lib/stripe/owed");
+  const { payoutsReady } = await import("@/lib/stripe/accountStatus");
+  const db = createServiceRoleClient();
+  const { data: artist } = await db.from("artists").select("stripe_account_id").eq("id", artistId).maybeSingle();
+  if (!(await payoutsReady((artist as any)?.stripe_account_id))) {
+    throw new Error("This artist hasn't finished Stripe setup, so nothing can be sent yet.");
+  }
+  const result = await settleOwedToArtist(artistId);
+  await logAdminAction(
+    me.email,
+    "Paid owed artist payouts",
+    `artist ${artistId}: sent $${(totalCents(result.paid) / 100).toFixed(2)} (${result.paid.length} sales), ${result.failed.length} failed`
+  );
+  revalidatePath("/admin");
+}

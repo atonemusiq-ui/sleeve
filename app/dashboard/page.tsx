@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logout } from "@/app/actions/auth";
 import { connectStripeAccount } from "@/app/actions/stripe-connect";
+import { owedToArtist, settleOwedToArtist, totalCents } from "@/lib/stripe/owed";
+import { payoutsReady } from "@/lib/stripe/accountStatus";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import BookingRequestsList, { type BookingRequest } from "./BookingRequestsList";
@@ -53,6 +55,20 @@ export default async function DashboardPage({
     )
     .eq("user_id", user.id)
     .single();
+
+  // Money from sales made before this artist could receive payouts
+  // (lib/stripe/owed.ts). Once Stripe says their account can take transfers,
+  // anything waiting is paid automatically on their next dashboard visit --
+  // e.g. right after they come back from Stripe onboarding.
+  const stripeReady = await payoutsReady(artist?.stripe_account_id);
+  let owed = artist?.id ? await owedToArtist(artist.id) : [];
+  let justPaidCents = 0;
+  if (artist?.id && stripeReady && owed.length > 0) {
+    const result = await settleOwedToArtist(artist.id);
+    justPaidCents = totalCents(result.paid);
+    owed = result.owed;
+  }
+  const owedCents = totalCents(owed);
 
   // Releasing/organizing/browsing tracks now lives on its own page
   // (app/dashboard/library/page.tsx) — this count is just enough to show on
@@ -235,23 +251,42 @@ export default async function DashboardPage({
             </Link>
       <CollapsibleSection
         title="Payouts"
-        defaultOpen={!artist?.stripe_account_id}
+        defaultOpen={!stripeReady || owedCents > 0}
         badge={
           <span
             className={`font-mono text-[10px] px-2 py-0.5 rounded-full border ${
-              artist?.stripe_account_id
-                ? "text-forest border-forest/40"
-                : "text-rust border-rust/40"
+              stripeReady ? "text-forest border-forest/40" : "text-rust border-rust/40"
             }`}
           >
-            {artist?.stripe_account_id ? "Connected" : "Not connected"}
+            {stripeReady ? "Connected" : artist?.stripe_account_id ? "Setup incomplete" : "Not connected"}
           </span>
         }
       >
+        {justPaidCents > 0 && (
+          <p className="font-mono text-xs text-forest mb-2">
+            ✓ ${(justPaidCents / 100).toFixed(2)} from earlier sales was just sent to your Stripe account.
+          </p>
+        )}
+        {owedCents > 0 && (
+          <div className="border border-gold/40 bg-gold/10 rounded px-3 py-2 mb-3">
+            <p className="font-mono text-xs text-gold">
+              ${(owedCents / 100).toFixed(2)} from {owed.length} {owed.length === 1 ? "sale is" : "sales are"} waiting for you.
+            </p>
+            <p className="font-mono text-[11px] text-paper/70 mt-1">
+              {stripeReady
+                ? "Stripe couldn't send it yet. We'll retry automatically -- check your Stripe account for anything it needs."
+                : artist?.stripe_account_id
+                  ? "Finish your Stripe setup below and it's sent to you automatically."
+                  : "Connect your bank account below and it's sent to you automatically."}
+            </p>
+          </div>
+        )}
         <p className="font-mono text-xs text-paper/60">
-          {artist?.stripe_account_id
+          {stripeReady
             ? "Bank account connected via Stripe."
-            : "Connect a bank account to get paid when your tracks sell."}
+            : artist?.stripe_account_id
+              ? "Your Stripe setup isn't finished, so payouts can't be sent yet."
+              : "Connect a bank account to get paid when your tracks sell."}
         </p>
         <div className="mt-3 mb-1">
           <p className="font-mono text-[10px] text-paper/40 uppercase">
@@ -274,7 +309,7 @@ export default async function DashboardPage({
             type="submit"
             className="font-mono text-xs px-3 py-1.5 rounded border border-gold/40 text-gold hover:bg-gold/10"
           >
-            {artist?.stripe_account_id ? "Update payout info" : "Connect bank account"}
+            {stripeReady ? "Update payout info" : artist?.stripe_account_id ? "Finish Stripe setup" : "Connect bank account"}
           </button>
         </form>
       </CollapsibleSection>

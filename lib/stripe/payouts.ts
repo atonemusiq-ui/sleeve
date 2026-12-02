@@ -14,7 +14,10 @@ export async function transferArtistPayout(
   paymentIntentId: string,
   amountCents: number,
   stripeAccountId: string,
-  transferGroup: string
+  transferGroup: string,
+  // Optional Stripe idempotency key. lib/stripe/owed.ts passes one per owed
+  // sale, so two catch-up runs at once can never pay the same sale twice.
+  idempotencyKey?: string
 ) {
   const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
   const chargeId =
@@ -22,11 +25,14 @@ export async function transferArtistPayout(
       ? paymentIntent.latest_charge
       : paymentIntent.latest_charge?.id;
 
-  return stripe.transfers.create({
-    amount: amountCents,
-    currency: "usd",
-    destination: stripeAccountId,
-    source_transaction: chargeId,
-    transfer_group: transferGroup,
-  });
+  return stripe.transfers.create(
+    {
+      amount: amountCents,
+      currency: "usd",
+      destination: stripeAccountId,
+      source_transaction: chargeId,
+      transfer_group: transferGroup,
+    },
+    idempotencyKey ? { idempotencyKey } : undefined
+  );
 }

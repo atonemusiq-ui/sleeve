@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/admin";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { REMOVED_BY_ARTIST } from "@/lib/trackRemoval";
-import { freezeTrack } from "@/app/actions/admin";
+import { freezeTrack, payOwedToArtist } from "@/app/actions/admin";
+import { owedSummary } from "@/lib/stripe/owed";
 import { addAdmin, removeAdmin } from "@/app/actions/adminTeam";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,10 @@ export default async function AdminHomePage({
   const me = await requireAdminPage();
   const db = createServiceRoleClient();
   const q = (searchParams.q ?? "").trim().slice(0, 80);
+
+  // Money collected from fans but not yet sent to the artist (lib/stripe/owed.ts).
+  const owed = await owedSummary().catch(() => []);
+  const owedTotalCents = owed.reduce((s, o) => s + o.cents, 0);
 
   const count = (p: PromiseLike<CountResult>) => Promise.resolve(p).then((r) => r.count ?? 0).catch(() => 0);
 
@@ -117,6 +122,46 @@ export default async function AdminHomePage({
       </section>
 
       {/* Find & flag a song */}
+      <section className="mb-12">
+        <h2 className="font-display text-xl text-gold mb-1">Owed to artists</h2>
+        <p className="font-mono text-xs text-paper/50 mb-4">
+          Sales where Fyby collected the money but the artist&apos;s share hasn&apos;t been sent yet -- usually because
+          they haven&apos;t finished connecting Stripe. It&apos;s sent automatically the next time they open their
+          dashboard after connecting; &quot;Pay now&quot; sends it straight away.
+        </p>
+        {owed.length === 0 ? (
+          <p className="font-mono text-sm text-forest">✓ Everyone has been paid.</p>
+        ) : (
+          <div className="border border-paper/10 rounded-lg divide-y divide-paper/10">
+            {owed.map((o) => (
+              <div key={o.artistId} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-paper truncate">{o.name}</p>
+                  <p className="font-mono text-[11px] text-paper/50">
+                    {o.count} {o.count === 1 ? "sale" : "sales"} · {o.connected ? "Stripe started" : "Stripe not connected"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <span className="font-mono text-gold">${(o.cents / 100).toFixed(2)}</span>
+                  {o.connected && (
+                    <form action={payOwedToArtist}>
+                      <input type="hidden" name="artistId" value={o.artistId} />
+                      <button type="submit" className="font-mono text-xs px-2.5 py-1 rounded border border-gold/40 text-gold hover:bg-gold/10">
+                        Pay now
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            ))}
+            <div className="flex justify-between px-4 py-2 font-mono text-xs text-paper/60">
+              <span>Total owed</span>
+              <span>${(owedTotalCents / 100).toFixed(2)}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
       <section className="mb-12">
         <h2 className="font-display text-xl text-gold mb-1">Find &amp; flag a song</h2>
         <p className="font-mono text-xs text-paper/50 mb-4">
