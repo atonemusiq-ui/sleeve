@@ -74,7 +74,7 @@ export default async function ArtistPage({
   const { data: artist } = await supabase
     .from("artists")
     .select(
-      "id, user_id, is_active, bio, bio_photo_url, gallery_urls, bio_video_url, bio_video_type, custom_links, tour_dates, mailing_list_enabled, profiles ( display_name )"
+      "id, user_id, is_active, is_brand_ambassador, bio, bio_photo_url, gallery_urls, bio_video_url, bio_video_type, custom_links, tour_dates, mailing_list_enabled, profiles ( display_name )"
     )
     .eq("id", params.id)
     .single();
@@ -88,6 +88,8 @@ export default async function ArtistPage({
   } = await supabase.auth.getUser();
 
   const isOwner = user?.id === (artist as any).user_id;
+  // Fyby Brand Ambassador: a gold badge + standout ring/star on the hero.
+  const isAmbassador = Boolean((artist as any).is_brand_ambassador);
 
   // A canceled artist page (is_active = false — see app/actions/artist.ts's
   // setArtistActive) is meant to disappear for everyone except the artist
@@ -302,6 +304,11 @@ export default async function ArtistPage({
           <span className="font-mono text-xs tracking-[0.12em] uppercase text-gold">
             {topGenre ? `${topGenre} · ` : ""}Artist on Fyby
           </span>
+          {isAmbassador && (
+            <span className="inline-flex w-fit items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-gold/15 text-gold border border-gold/40">
+              <span aria-hidden="true">★</span> Fyby Brand Ambassador
+            </span>
+          )}
           <h1 className="m-0 font-display font-bold text-5xl sm:text-[64px] leading-none text-paper flex items-center gap-3">
             {artistName}
             {isOwner && (
@@ -337,12 +344,27 @@ export default async function ArtistPage({
             <img
               src={circlePhoto}
               alt={artistName}
-              className="w-32 h-32 sm:w-[230px] sm:h-[230px] rounded-full object-cover border border-paper/15 shadow-2xl"
+              className={`w-32 h-32 sm:w-[230px] sm:h-[230px] rounded-full object-cover shadow-2xl ${
+                isAmbassador ? "border-2 border-gold ring-4 ring-gold/40 ring-offset-2 ring-offset-[#221A24]" : "border border-paper/15"
+              }`}
             />
           ) : (
-            <div className="w-32 h-32 sm:w-[230px] sm:h-[230px] rounded-full bg-[#2B2230] border border-paper/15 flex items-center justify-center font-display text-5xl sm:text-7xl text-paper/40">
+            <div
+              className={`w-32 h-32 sm:w-[230px] sm:h-[230px] rounded-full bg-[#2B2230] flex items-center justify-center font-display text-5xl sm:text-7xl text-paper/40 ${
+                isAmbassador ? "border-2 border-gold ring-4 ring-gold/40 ring-offset-2 ring-offset-[#221A24]" : "border border-paper/15"
+              }`}
+            >
               {artistName.charAt(0).toUpperCase()}
             </div>
+          )}
+          {isAmbassador && (
+            <span
+              title="Fyby Brand Ambassador"
+              aria-label="Fyby Brand Ambassador"
+              className="absolute -top-1 left-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-ink border border-gold/60 flex items-center justify-center text-gold text-base shadow-lg"
+            >
+              ★
+            </span>
           )}
           {isOwner && (
             <Link
