@@ -10,6 +10,7 @@ import TrustFooter from "./TrustFooter";
 import FounderStory from "./FounderStory";
 import FeaturedTracks from "./FeaturedTracks";
 import RowScrollArrows from "./RowScrollArrows";
+import SalesCounter from "./SalesCounter";
 import RadioHero from "./RadioHero";
 import FybyTV from "./FybyTV";
 import { fetchFybyTvVideos } from "@/lib/fybyTvServer";
@@ -249,6 +250,9 @@ export default async function StorefrontPage() {
       {/* Hero, "How it works", and the trust footer are the marketing case
           for signing up — shown only to logged-out visitors. Logged-in
           users (fans and artists alike) go straight to browsing below. */}
+      {/* Live "songs sold on Fyby" counter, for everyone. */}
+      <SalesCounter />
+
       {!user && <HeroSection />}
 
       {/* Fyby Radio (Phase 10): for everyone, logged in or not. Shows a

@@ -1919,3 +1919,21 @@ alter table artists add column if not exists notify_fans_on_release boolean not 
 alter table artist_fans add column if not exists unsubscribe_token uuid not null default gen_random_uuid();
 alter table artist_fans add column if not exists unsubscribed_at timestamptz;
 create unique index if not exists artist_fans_unsubscribe_token_key on artist_fans (unsubscribe_token);
+
+-- ============================================================================
+-- Homepage sales counter (app/SalesCounter.tsx): total songs sold on Fyby.
+-- One completed purchase row = one song (album purchases record a row per
+-- track). Public, but returns only the number.
+-- ============================================================================
+create or replace function public.songs_sold_count()
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select count(*)::integer from purchases where status = 'complete';
+$$;
+
+revoke execute on function public.songs_sold_count() from public;
+grant execute on function public.songs_sold_count() to anon, authenticated;
