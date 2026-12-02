@@ -6,7 +6,7 @@ import { createNotification } from "@/lib/notifications";
 import { PREMIERE_TIERS, isPremiereTier } from "@/lib/radio";
 import { videoPremiereWindow } from "@/lib/fybyTvServer";
 import { premiereWindow } from "@/lib/radioPremiere";
-import { sendGiftClaimEmail } from "@/lib/email";
+import { sendArtistSaleEmail, sendGiftClaimEmail } from "@/lib/email";
 import { LICENSE_TIERS, isLicenseTier } from "@/lib/licensing";
 import { handleVendorCheckout } from "@/lib/vendorOrders";
 import { handleMerchCheckout, reverseMerchOrders, setMerchDisputeStatus } from "@/lib/merchFulfillment";
@@ -14,6 +14,39 @@ import { randomUUID } from "crypto";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
+
+// Emails the artist that a fan just bought their song or album. Best-effort:
+// the purchase is already recorded, so a failed lookup or send is logged and
+// never fails the webhook (which would make Stripe retry the whole sale).
+async function emailArtistAboutSale(
+  supabase: Supabase,
+  artistUserId: string,
+  itemTitle: string,
+  isAlbum: boolean,
+  earningsCents: number
+) {
+  try {
+    const { data: userData } = await supabase.auth.admin.getUserById(artistUserId);
+    const to = userData?.user?.email;
+    if (!to) return;
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", artistUserId)
+      .maybeSingle();
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.getfyby.com";
+    await sendArtistSaleEmail({
+      to,
+      artistName: ((profile as any)?.display_name ?? "there").trim(),
+      itemTitle,
+      isAlbum,
+      earningsCents,
+      dashboardUrl: `${siteUrl}/dashboard/catalog`,
+    });
+  } catch (err: any) {
+    console.error("Failed to email artist about sale:", err.message);
+  }
+}
 
 // Best-effort side effect for a completed single-track purchase made from a
 // shared referral link (app/artists/[id]/FanReferralLink.tsx). Logs the
@@ -1001,6 +1034,13 @@ export async function POST(req: Request) {
           body: `$${(totalArtistPayoutCents / 100).toFixed(2)} from a fan.`,
           link: "/dashboard/catalog",
         });
+        await emailArtistAboutSale(
+          supabase,
+          artistUserId,
+          (album as any).title ?? "your album",
+          true,
+          totalArtistPayoutCents
+        );
       }
 
       return NextResponse.json({ received: true });
@@ -1151,6 +1191,13 @@ export async function POST(req: Request) {
         body: `$${(Number(artistPayoutCents) / 100).toFixed(2)} from a fan.`,
         link: "/dashboard/catalog",
       });
+      await emailArtistAboutSale(
+        supabase,
+        artistUserId,
+        (track as any)?.title ?? "your song",
+        false,
+        Number(artistPayoutCents)
+      );
     }
 
     return NextResponse.json({ received: true });

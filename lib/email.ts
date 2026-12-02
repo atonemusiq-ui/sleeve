@@ -264,6 +264,47 @@ export async function sendNewReleaseEmails({
   return { sent, failed };
 }
 
+// Song / album sale: tells the artist a fan just bought their music
+// (app/api/webhooks/stripe/route.ts, single-track and album branches).
+// Never throws; the purchase is already recorded before this is called.
+export async function sendArtistSaleEmail({
+  to,
+  artistName,
+  itemTitle,
+  isAlbum,
+  earningsCents,
+  dashboardUrl,
+}: {
+  to: string;
+  artistName: string;
+  itemTitle: string;
+  isAlbum: boolean;
+  earningsCents: number;
+  dashboardUrl: string;
+}): Promise<SendResult> {
+  const kind = isAlbum ? "album" : "song";
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
+      <h1 style="font-size: 20px; margin-bottom: 8px;">You just made a sale on Fyby 🎉</h1>
+      <p style="font-size: 15px; line-height: 1.5;">
+        Hi ${escapeHtml(artistName)}, a fan just bought your ${kind}
+        <strong>${escapeHtml(itemTitle)}</strong>.
+      </p>
+      <p style="font-size: 15px; line-height: 1.5;">
+        Your share of this sale: <strong>$${(earningsCents / 100).toFixed(2)}</strong>.
+        It's paid to the bank or debit card you connected under Payouts in your dashboard.
+      </p>
+      <p style="margin: 28px 0;">
+        <a href="${dashboardUrl}" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
+          See your sales
+        </a>
+      </p>
+      <p style="font-size: 13px; color: #555;">Keep sharing your Fyby link. Every sale goes straight to you. For You. By You.</p>
+    </div>
+  `;
+  return send(to, `You sold "${itemTitle}" on Fyby`, html);
+}
+
 // Fyby Vendors: tells the vendor they made a sale (lib/vendorOrders.ts).
 export async function sendVendorOrderEmail({
   to,
