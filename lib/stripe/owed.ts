@@ -68,9 +68,9 @@ export async function owedToArtist(artistId: string): Promise<OwedItem[]> {
         }
         continue;
       }
-      const a = albums.get(r.stripe_payment_intent_id) ?? {
-        kind: "album" as const,
-        ids: [],
+      const a: OwedItem = albums.get(r.stripe_payment_intent_id) ?? {
+        kind: "album",
+        ids: [] as string[],
         paymentIntentId: r.stripe_payment_intent_id,
         amountCents: 0,
         createdAt: r.created_at,
