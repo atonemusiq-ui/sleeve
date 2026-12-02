@@ -32,6 +32,9 @@ export default function BuyMerchForm({ productId, variants }: { productId: strin
   const variant = variants.find((v) => v.id === variantId) ?? variants[0];
   if (!variant) return null;
 
+  // Some sizes (2XL and up) cost more; show the price per size when they differ.
+  const priceVaries = new Set(variants.map((v) => v.priceCents)).size > 1;
+
   return (
     <form action={startMerchCheckout} onSubmit={() => setPending(true)} className="flex flex-col gap-4">
       <input type="hidden" name="productId" value={productId} />
@@ -40,38 +43,31 @@ export default function BuyMerchForm({ productId, variants }: { productId: strin
       <p className="font-display text-3xl text-forest">{money(variant.priceCents * quantity)}</p>
 
       {variants.length > 1 && (
-        <fieldset className="flex flex-col gap-2">
-          <legend className="font-mono text-xs text-paper/60 mb-2">Size</legend>
-          <div className="flex flex-wrap gap-2">
+        <label className="flex flex-col gap-1.5">
+          <span className="font-mono text-xs text-paper/60">Size</span>
+          <select
+            name="size"
+            value={variantId}
+            onChange={(e) => setVariantId(Number(e.target.value))}
+            className="bg-ink border border-paper/25 rounded-lg px-3 py-2.5 text-paper text-sm min-h-[44px] w-full sm:w-48 focus:outline-none focus:border-gold"
+          >
             {variants.map((v) => (
-              <label
-                key={v.id}
-                className={`cursor-pointer min-w-[3rem] min-h-[44px] px-4 rounded-full border flex items-center justify-center font-mono text-sm ${
-                  v.id === variant.id ? "bg-paper text-ink border-paper" : "border-paper/25 text-paper hover:border-gold/60"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="size"
-                  value={v.id}
-                  checked={v.id === variant.id}
-                  onChange={() => setVariantId(v.id)}
-                  className="sr-only"
-                />
+              <option key={v.id} value={v.id}>
                 {v.size}
-              </label>
+                {priceVaries ? ` — ${money(v.priceCents)}` : ""}
+              </option>
             ))}
-          </div>
-        </fieldset>
+          </select>
+        </label>
       )}
 
-      <label className="flex items-center gap-3 font-mono text-xs text-paper/60">
-        Quantity
+      <label className="flex flex-col gap-1.5">
+        <span className="font-mono text-xs text-paper/60">Quantity</span>
         <select
           name="quantity"
           value={quantity}
           onChange={(e) => setQuantity(Number(e.target.value))}
-          className="bg-ink border border-paper/25 rounded-lg px-3 py-2 text-paper text-sm"
+          className="bg-ink border border-paper/25 rounded-lg px-3 py-2.5 text-paper text-sm min-h-[44px] w-full sm:w-48 focus:outline-none focus:border-gold"
         >
           {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
