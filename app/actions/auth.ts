@@ -88,6 +88,20 @@ export async function signup(formData: FormData) {
     return redirect(`/signup?error=${encodeURIComponent(error?.message ?? "Sign up failed")}`);
   }
 
+  // Signing up with an email that already has a confirmed account: Supabase
+  // returns a look-alike user with no identities and sends NO email (so it
+  // can't be used to probe which emails exist). Without this check the person
+  // landed on the code screen waiting for a code that never comes. Send them
+  // to log in instead, where "Forgot password?" covers a lost password.
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    const loginNext = next ? `&next=${encodeURIComponent(next)}` : "";
+    return redirect(
+      `/login?error=${encodeURIComponent(
+        "That email already has a Fyby account. Log in below, or tap \"Forgot password?\" to reset it."
+      )}${loginNext}`
+    );
+  }
+
   // `profiles`/`artists` rows are created by the database trigger above, so
   // there's nothing left to insert here.
   await claimPastPurchases(data.user.id, email);
