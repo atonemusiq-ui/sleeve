@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { NextResponse } from "next/server";
 import { formatReleaseDate, isPreorder } from "@/lib/preorder";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 // Short-lived — this route is what a purchaser's player actually points at
 // (see app/library/page.tsx), so a fresh signed URL gets minted on every
@@ -69,7 +69,7 @@ export async function GET(req: Request, { params }: { params: { trackId: string 
   // Fyby admins (lib/admin.ts) can play every song in full so they can
   // review new uploads from their library without buying them.
   const isAdmin =
-    !purchase && !license && !isOwnSong ? Boolean(await adminForEmail(user.email)) : false;
+    !purchase && !license && !isOwnSong ? Boolean(await getAdmin()) : false;
 
   if (!purchase && !license && !isOwnSong && !isAdmin) {
     return NextResponse.json({ error: "You haven't purchased this track." }, { status: 403 });

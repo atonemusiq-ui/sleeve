@@ -3,7 +3,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { approveTrackVerification, rejectTrackVerification } from "@/app/actions/admin";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 // Same one-person allowlist as app/admin/flagged/page.tsx and
 // app/admin/genres/page.tsx — see the former for why this is email-based
@@ -20,7 +20,7 @@ export default async function VerificationsQueuePage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!(await adminForEmail(user?.email))) {
+  if (!(await getAdmin())) {
     redirect("/admin/login");
   }
 

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import FybyLogo, { FybyWordmark } from "@/app/FybyLogo";
 import PasswordInput from "@/app/PasswordInput";
 import { adminLogin } from "@/app/actions/adminTeam";
-import { getAdmin } from "@/lib/admin";
+import { getAdmin, getPendingAdmin } from "@/lib/admin";
 import ShieldIcon from "@/app/admin/ShieldIcon";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,8 @@ export default async function AdminLoginPage({
   searchParams: { error?: string; message?: string };
 }) {
   if (await getAdmin()) redirect("/admin");
+  // Password done, two-step code still needed.
+  if (await getPendingAdmin()) redirect("/admin/mfa");
 
   return (
     <main className="max-w-md mx-auto px-6 py-16">

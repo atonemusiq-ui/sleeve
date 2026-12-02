@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { approveAdCampaign, payArtistAdShares, rejectAdCampaign } from "@/app/actions/ads";
 import { artistShareCents, describeTargets } from "@/lib/ads";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export default async function AdsAdminPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!(await adminForEmail(user?.email))) redirect("/admin/login");
+  if (!(await getAdmin())) redirect("/admin/login");
 
   const admin = createServiceRoleClient();
   const [{ data: queue }, { data: running }, { data: artistEvents }, { data: payouts }] = await Promise.all([

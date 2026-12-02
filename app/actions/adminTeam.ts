@@ -7,6 +7,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import {
   FOUNDER_EMAILS,
   adminForEmail,
+  getAdmin,
   logAdminAction,
   requireOwnerAction,
   setAdminUiCookie,
@@ -39,8 +40,18 @@ export async function adminLogin(formData: FormData) {
   }
 
   setAdminUiCookie(true);
-  await logAdminAction(email, "Signed in");
-  redirect("/admin");
+  await logAdminAction(email, "Signed in (password)");
+  // Password is step one; /admin/mfa asks for the authenticator code.
+  redirect("/admin/mfa");
+}
+
+// Called by app/admin/mfa/MfaForm.tsx after a successful code. Only logs if
+// the session really is a verified admin now (getAdmin checks aal2).
+export async function adminMfaComplete(action: string) {
+  const admin = await getAdmin();
+  if (!admin) return;
+  const allowed = ["Set up two-step login", "Signed in (two-step)"];
+  await logAdminAction(admin.email, allowed.includes(action) ? action : "Signed in (two-step)");
 }
 
 export async function adminLogout() {

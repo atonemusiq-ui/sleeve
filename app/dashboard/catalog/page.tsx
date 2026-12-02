@@ -47,13 +47,19 @@ export default async function CatalogPage({
     .eq("user_id", user.id)
     .single();
 
-  const { data: tracks, error } = await supabase
-    .from("tracks")
-    .select(
-      "id, title, price_cents, created_at, audio_path, audio_url, cover_url, preview_url, genre, subgenre, custom_tag, ai_disclosure, explicit, verification_status, verification_note, frozen, frozen_reason, radio_opt_in, mood, release_at, license_enabled, license_beat_cents, license_standard_cents, license_commercial_cents, vinyl_url"
-    )
-    .eq("artist_id", artist?.id)
-    .order("created_at", { ascending: false });
+  // Service-role read: audio_path, verification_note and frozen_reason are
+  // hidden from the public API (supabase/security_hide_track_columns.sql).
+  // Safe because it's scoped to this signed-in artist's own artist_id.
+  const supabaseAdmin = createServiceRoleClient();
+  const { data: tracks, error } = artist?.id
+    ? await supabaseAdmin
+        .from("tracks")
+        .select(
+          "id, title, price_cents, created_at, audio_path, audio_url, cover_url, preview_url, genre, subgenre, custom_tag, ai_disclosure, explicit, verification_status, verification_note, frozen, frozen_reason, radio_opt_in, mood, release_at, license_enabled, license_beat_cents, license_standard_cents, license_commercial_cents, vinyl_url"
+        )
+        .eq("artist_id", artist.id)
+        .order("created_at", { ascending: false })
+    : { data: [], error: null };
 
   // Admin-approved genre suggestions sit alongside the fixed list wherever a
   // genre picker is offered — TrackList's per-track edit form needs this too.
@@ -64,7 +70,6 @@ export default async function CatalogPage({
   // a signed URL — ownership was already verified above (tracks scoped to
   // this artist's own artist_id), so it's safe to mint these with the
   // service-role client rather than a separate storage RLS round trip.
-  const supabaseAdmin = createServiceRoleClient();
   const tracksWithPlayUrls = await Promise.all(
     (tracks ?? []).map(async (track) => {
       if (track.audio_path) {

@@ -17,7 +17,7 @@ import {
 } from "@/lib/ads";
 import { revalidatePath } from "next/cache";
 import { siteOrigin } from "@/lib/siteUrl";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 
 function targetsFrom(formData: FormData) {
@@ -139,7 +139,7 @@ async function requireAdmin() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!(await adminForEmail(user?.email))) throw new Error("Not authorized.");
+  if (!(await getAdmin())) throw new Error("Not authorized.");
 }
 
 // /admin/ads: approve a paid campaign so it starts running.

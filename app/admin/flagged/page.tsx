@@ -3,7 +3,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { dismissFlag, confirmDuplicateFlag } from "@/app/actions/admin";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 // Restricted to your own account rather than a `role` column on profiles —
 // this is a one-person moderation queue for now, and an email allowlist is
@@ -16,7 +16,7 @@ export default async function FlaggedUploadsPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!(await adminForEmail(user?.email))) {
+  if (!(await getAdmin())) {
     redirect("/admin/login");
   }
 

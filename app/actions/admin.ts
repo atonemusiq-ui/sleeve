@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { createNotification } from "@/lib/notifications";
 import { revalidatePath } from "next/cache";
-import { adminForEmail, logAdminAction } from "@/lib/admin";
+import { getAdmin, logAdminAction } from "@/lib/admin";
 
 // Same allowlist as app/admin/flagged/page.tsx — kept in one place would be
 // nicer, but co-locating the check with each server action means an action
@@ -17,7 +17,7 @@ async function requireAdmin() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const me = await adminForEmail(user?.email);
+  const me = await getAdmin();
   if (!me) {
     throw new Error("Not authorized.");
   }

@@ -18,7 +18,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { siteOrigin } from "@/lib/siteUrl";
-import { adminForEmail } from "@/lib/admin";
+import { getAdmin } from "@/lib/admin";
 
 // Same one-person allowlist as the other admin pages (app/admin/*).
 
@@ -29,7 +29,7 @@ async function requireAdmin() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!(await adminForEmail(user?.email))) {
+  if (!(await getAdmin())) {
     throw new Error("Only Fyby admins can manage Fyby TV.");
   }
 }

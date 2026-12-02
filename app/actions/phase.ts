@@ -2,15 +2,12 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { PREVIEW_COOKIE, isAdminEmail, parsePhase } from "@/lib/phases";
+import { PREVIEW_COOKIE, parsePhase } from "@/lib/phases";
+import { getAdmin } from "@/lib/admin";
 
+// Full admin check (IP allowlist + two-step login), lib/admin.ts.
 async function requireAdmin() {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!isAdminEmail(user?.email)) throw new Error("Not authorized.");
+  if (!(await getAdmin())) throw new Error("Not authorized.");
 }
 
 // Investor demo: shows the admin the app as it looks at one release phase.

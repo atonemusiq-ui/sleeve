@@ -17,20 +17,41 @@ export type AdminUser = { email: string; role: AdminRole };
 // nothing -- every admin page and action re-checks with getAdmin().
 export const ADMIN_UI_COOKIE = "fyby_admin_ui";
 
-// Who's signed in, if they're on the admin team. Cached per request so a page
-// and its actions only look it up once.
-export const getAdmin = cache(async (): Promise<AdminUser | null> => {
+// Resolves the signed-in visitor against the admin team, once per request.
+//   admin   -- on the team, allowed IP, AND passed two-step login (aal2)
+//   pending -- on the team and password-verified, but hasn't entered their
+//              authenticator code yet this session (-> /admin/mfa)
+const resolveAdmin = cache(async (): Promise<{ admin: AdminUser | null; pending: AdminUser | null }> => {
   // Outside ADMIN_ALLOWED_IPS nobody is an admin -- covers server actions,
   // which can be posted to any route, not just /admin (middleware.ts).
-  if (!isAdminIpAllowed(clientIpFromHeaders(headers()))) return null;
+  if (!isAdminIpAllowed(clientIpFromHeaders(headers()))) return { admin: null, pending: null };
 
   const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return adminForEmail(user?.email);
+  const member = await adminForEmail(user?.email);
+  if (!member) return { admin: null, pending: null };
+
+  // Two-step login (Supabase TOTP MFA). A password alone is never enough
+  // for admin powers: the session must be at assurance level aal2.
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.currentLevel === "aal2") return { admin: member, pending: null };
+  return { admin: null, pending: member };
 });
 
+// Who's signed in, if they're a fully verified admin. Every admin page,
+// action and privilege check goes through this -- never adminForEmail().
+export const getAdmin = cache(async (): Promise<AdminUser | null> => (await resolveAdmin()).admin);
+
+// On the team and signed in with a password, but still needs the two-step code.
+export async function getPendingAdmin(): Promise<AdminUser | null> {
+  return (await resolveAdmin()).pending;
+}
+
+// Team-list lookup by email ONLY -- no IP or two-step check. Used by the
+// login form to decide whether to attempt a sign-in. Never use it to grant
+// access; use getAdmin().
 export async function adminForEmail(email: string | null | undefined): Promise<AdminUser | null> {
   const clean = email?.trim().toLowerCase();
   if (!clean) return null;
@@ -45,8 +66,9 @@ export async function adminForEmail(email: string | null | undefined): Promise<A
 // For admin pages: not signed in as an admin -> the admin login page.
 export async function requireAdminPage(): Promise<AdminUser> {
   const admin = await getAdmin();
-  if (!admin) redirect("/admin/login");
-  return admin;
+  if (admin) return admin;
+  if (await getPendingAdmin()) redirect("/admin/mfa");
+  redirect("/admin/login");
 }
 
 // For server actions: throws instead of redirecting.
