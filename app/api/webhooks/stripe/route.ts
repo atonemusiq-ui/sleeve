@@ -330,7 +330,9 @@ async function reverseArtistPayoutsAndVoidContributors(
   // which is the same number in that case anyway.
   const byTransfer = new Map<string, number>();
   for (const p of purchases) {
-    if (!p.stripe_transfer_id) continue;
+    // Skip markers like "unpayable_old_stripe_account" (lib/stripe/owed.ts):
+    // no transfer was ever made, so there is nothing to reverse.
+    if (!p.stripe_transfer_id || !p.stripe_transfer_id.startsWith("tr_")) continue;
     const amount = p.artist_net_payout_cents ?? p.artist_payout_cents ?? 0;
     byTransfer.set(p.stripe_transfer_id, (byTransfer.get(p.stripe_transfer_id) ?? 0) + amount);
   }

@@ -25,6 +25,15 @@ export type OwedItem = {
 
 type Db = ReturnType<typeof createServiceRoleClient>;
 
+// Stored in purchases.stripe_transfer_id for sales charged under a Stripe
+// account Fyby no longer uses (before the Nov 2026 account switch). Not a
+// real transfer id -- refund handling skips anything not starting "tr_".
+export const UNPAYABLE_OLD_ACCOUNT = "unpayable_old_stripe_account";
+
+function isFromOldStripeAccount(err: any) {
+  return err?.code === "resource_missing" && /payment_intent/i.test(`${err?.param ?? ""} ${err?.message ?? ""}`);
+}
+
 // Contributor shares already sent straight to producers/writers come out of
 // the artist's amount (same rule as the sale webhook).
 async function divertedFor(db: Db, column: "purchase_id" | "license_purchase_id", ids: string[]) {
@@ -169,6 +178,16 @@ export async function settleOwedToArtist(artistId: string) {
       await recordTransfer(db, item, transfer.id);
       paid.push(item);
     } catch (err: any) {
+      if (isFromOldStripeAccount(err) && (item.kind === "song" || item.kind === "album")) {
+        // The sale was charged under a Stripe account Fyby no longer uses,
+        // so this account can never pay it out. Mark it so it stops being
+        // retried on every dashboard visit; it's settled by hand if needed.
+        for (const id of item.ids) {
+          await db.from("purchases").update({ stripe_transfer_id: UNPAYABLE_OLD_ACCOUNT }).eq("id", id);
+        }
+        console.error(`Sale ${item.ids[0]} was charged on an old Stripe account; marked ${UNPAYABLE_OLD_ACCOUNT}.`);
+        continue;
+      }
       console.error(`Owed ${item.kind} payout ${item.ids[0]} to artist ${artistId} failed:`, err.message);
       failed.push(item);
     }
