@@ -208,6 +208,8 @@ export default async function ArtistPage({
     .eq("active", true)
     .order("created_at", { ascending: false });
   const merchProducts = (merchRows ?? []) as any[];
+  // Whether to show the merch section and the hero "Shop merch" shortcut.
+  const hasMerch = featureOn("merch") && (artist as any).is_active && merchProducts.length > 0;
 
   // Fyby Connect (app/connect): the roles this artist offers, if they've
   // set up a Connect profile and are taking requests.
@@ -318,6 +320,14 @@ export default async function ArtistPage({
               <FollowButton artistId={artist.id} isFollowing={isFollowing} />
             )}
             <ShareArtistButton artistName={artistName} />
+            {hasMerch && (
+              <a
+                href="#artist-merch-heading"
+                className="inline-flex items-center gap-1.5 font-mono text-xs px-3 py-1.5 rounded-full bg-flame text-ink font-medium hover:bg-gold"
+              >
+                <span aria-hidden="true">🛍</span> Shop merch
+              </a>
+            )}
           </div>
         </div>
 
@@ -548,11 +558,19 @@ export default async function ArtistPage({
             </div>
           )}
 
-          {featureOn("merch") && (artist as any).is_active && merchProducts.length > 0 && (
-            <section aria-labelledby="artist-merch-heading" className="mt-10">
-              <h2 id="artist-merch-heading" className="font-display font-semibold text-[26px] mb-3.5">
-                {t("artist.merch")}
-              </h2>
+          {hasMerch && (
+            <section aria-labelledby="artist-merch-heading" className="mt-10 scroll-mt-24">
+              <div className="flex items-center gap-2 mb-1">
+                <h2 id="artist-merch-heading" className="font-display font-semibold text-[26px] leading-none m-0">
+                  {t("artist.merch")}
+                </h2>
+                <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-flame/15 text-flame">
+                  {merchProducts.length} {merchProducts.length === 1 ? "item" : "items"}
+                </span>
+              </div>
+              <p className="font-mono text-xs text-paper/50 mb-4">
+                Printed when you order · ships to your door · every purchase pays {artistName} directly
+              </p>
               <ul className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {merchProducts.map((p) => (
                   <MerchProductCard key={p.id} product={p} />
