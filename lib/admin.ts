@@ -1,5 +1,6 @@
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { clientIpFromHeaders, isAdminIpAllowed } from "@/lib/security/adminIp";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -19,6 +20,10 @@ export const ADMIN_UI_COOKIE = "fyby_admin_ui";
 // Who's signed in, if they're on the admin team. Cached per request so a page
 // and its actions only look it up once.
 export const getAdmin = cache(async (): Promise<AdminUser | null> => {
+  // Outside ADMIN_ALLOWED_IPS nobody is an admin -- covers server actions,
+  // which can be posted to any route, not just /admin (middleware.ts).
+  if (!isAdminIpAllowed(clientIpFromHeaders(headers()))) return null;
+
   const supabase = createClient();
   const {
     data: { user },

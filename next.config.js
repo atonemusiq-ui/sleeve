@@ -1,32 +1,36 @@
 /** @type {import('next').NextConfig} */
+const isDev = process.env.NODE_ENV !== "production";
+
 const nextConfig = {
+  // Don't advertise the framework in every response.
+  poweredByHeader: false,
   experimental: {
     serverActions: {
-      // Server Actions (the <form action={...}> calls this app uses for
-      // login/signup/checkout/Stripe Connect/etc.) are blocked by Next's
-      // built-in same-origin check unless the requesting origin is listed
-      // here. Needed because the app is reached through an ngrok tunnel,
-      // whose domain differs from localhost. If your ngrok URL ever
-      // changes, add the new one here too.
-      allowedOrigins: ["localhost:3000", "underpaid-unreached-liberty.ngrok-free.dev"],
+      // Server Actions are blocked by Next's built-in same-origin check unless
+      // the requesting origin is listed here. The ngrok tunnel is only needed
+      // for local development (Stripe needs https return URLs), so it is NOT
+      // trusted in production. If your ngrok URL ever changes, update it here.
+      allowedOrigins: isDev ? ["localhost:3000", "underpaid-unreached-liberty.ngrok-free.dev"] : [],
     },
   },
-  // Fyby had no frame protections at all before the embeddable buy widget
-  // (Phase 6, app/embed/[trackId]/page.tsx). Adding them now: every route
-  // EXCEPT /embed/* refuses to render inside anyone else's iframe (blocks
-  // clickjacking of login, checkout, dashboard, etc.), while /embed/* is left
-  // unrestricted so the widget can actually be dropped into a third-party
-  // page. The negative-lookahead `source` pattern is Next's documented way
-  // to match "everything except this prefix" for a headers() rule.
+  // Security headers for every response. The Content-Security-Policy itself
+  // (including frame-ancestors, which keeps every route except /embed/* out
+  // of other sites' iframes) is set per request in middleware.ts because it
+  // carries a fresh script nonce -- see lib/security/csp.ts.
   async headers() {
-    return [
+    const common = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
       {
-        source: "/((?!embed).*)",
-        headers: [
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
-        ],
+        key: "Permissions-Policy",
+        value: "camera=(), microphone=(), geolocation=(), payment=(self), usb=(), interest-cohort=()",
       },
+    ];
+    return [
+      { source: "/:path*", headers: common },
+      // Legacy clickjacking header for old browsers; /embed/* stays frameable.
+      { source: "/((?!embed).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
     ];
   },
 };

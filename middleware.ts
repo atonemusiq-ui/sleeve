@@ -10,8 +10,27 @@ import {
   livePhase,
   parsePhase,
 } from "@/lib/phases";
+import { buildCsp, createNonce } from "@/lib/security/csp";
+import { clientIpFromHeaders, isAdminIpAllowed } from "@/lib/security/adminIp";
 
 export async function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+
+  // Back office is invisible (plain 404) outside ADMIN_ALLOWED_IPS, before
+  // any login page is even shown. lib/admin.ts re-checks for server actions.
+  if (path === "/admin" || path.startsWith("/admin/")) {
+    const ip = request.ip ?? clientIpFromHeaders(request.headers);
+    if (!isAdminIpAllowed(ip)) {
+      return new NextResponse("Not found", { status: 404 });
+    }
+  }
+
+  // Per-request CSP nonce (lib/security/csp.ts). Putting the CSP on the
+  // *request* headers is how Next.js learns the nonce and stamps it on its
+  // own scripts; app/layout.tsx reads x-nonce for ours.
+  const nonce = createNonce();
+  const csp = buildCsp(nonce, { embed: path === "/embed" || path.startsWith("/embed/") });
+
   // Cookies Supabase wants to refresh are collected here and applied to
   // whichever response we end up returning below.
   const pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];
@@ -55,6 +74,7 @@ export async function middleware(request: NextRequest) {
 
   const finish = (response: NextResponse) => {
     for (const c of pendingCookies) response.cookies.set({ name: c.name, value: c.value, ...c.options });
+    response.headers.set("Content-Security-Policy", csp);
     return response;
   };
 
@@ -75,6 +95,8 @@ export async function middleware(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(PHASE_HEADER, String(phase));
   requestHeaders.set(ADMIN_HEADER, isAdmin ? "1" : "0");
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
 
   return finish(NextResponse.next({ request: { headers: requestHeaders } }));
 }

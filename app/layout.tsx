@@ -10,7 +10,7 @@ import { livePhase } from "@/lib/phases";
 import { getLang } from "@/lib/i18n/server";
 import { I18nProvider } from "./I18nProvider";
 import AutoTranslate from "./AutoTranslate";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { ADMIN_UI_COOKIE } from "@/lib/admin";
 
 export const metadata: Metadata = {
@@ -30,6 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const showAdminLink = admin || cookies().has(ADMIN_UI_COOKIE);
   // Interface language (lib/i18n): the visitor's 🌐 pick, else their browser's.
   const lang = getLang();
+  // Per-request CSP nonce set by middleware.ts (lib/security/csp.ts).
+  const nonce = headers().get("x-nonce") ?? undefined;
 
   return (
     <html lang={lang} className={lang === "en" ? undefined : "fyby-translating"}>
@@ -46,12 +48,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Fyby Radio (Phase 10) wraps every page so the music keeps playing
             across navigation. Hidden unless NEXT_PUBLIC_RADIO_ENABLED=true. */}
         {lang !== "en" && (
-          // Never leave the page hidden if the translator can't run.
-          <script
-            dangerouslySetInnerHTML={{
-              __html: "setTimeout(function(){document.documentElement.classList.remove('fyby-translating')},2500)",
-            }}
-          />
+          // Never leave the page hidden if the translator can't run. External
+          // file (not inline) so the CSP needs no 'unsafe-inline'.
+          <script src="/js/translate-failsafe.js" nonce={nonce} />
         )}
         <I18nProvider lang={lang}>
           <AutoTranslate />
