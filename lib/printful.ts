@@ -106,3 +106,67 @@ export async function cancelPrintfulOrder(externalId: string): Promise<boolean> 
     return false;
   }
 }
+
+// --- Webhook registration (admin dashboard, one-time) ----------------------
+// Printful has no dashboard screen for API-store webhooks, so the back office
+// registers it through the API (app/actions/admin.ts registerPrintfulWebhook).
+// Printful keeps ONE webhook URL per store; registering again replaces it.
+
+export const PRINTFUL_WEBHOOK_EVENTS = ["package_shipped", "order_failed", "order_canceled"];
+
+export function printfulWebhookUrl(): string | null {
+  const secret = process.env.PRINTFUL_WEBHOOK_SECRET;
+  if (!secret) return null;
+  return `https://www.getfyby.com/api/webhooks/printful?secret=${encodeURIComponent(secret)}`;
+}
+
+export type PrintfulWebhookStatus =
+  | { state: "not_configured"; reason: string }
+  | { state: "missing" }
+  | { state: "ok"; types: string[]; missingTypes: string[] }
+  | { state: "other_url"; types: string[] }
+  | { state: "error"; message: string };
+
+// What Printful currently has on file. Never returns the URL itself (it
+// contains the secret) -- only whether it's ours.
+export async function getPrintfulWebhookStatus(): Promise<PrintfulWebhookStatus> {
+  const apiKey = process.env.PRINTFUL_API_KEY;
+  const expected = printfulWebhookUrl();
+  if (!apiKey) return { state: "not_configured", reason: "PRINTFUL_API_KEY is not set" };
+  if (!expected) return { state: "not_configured", reason: "PRINTFUL_WEBHOOK_SECRET is not set" };
+  try {
+    const res = await fetch(`${PRINTFUL_API}/webhooks`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      cache: "no-store",
+    });
+    const json: any = await res.json().catch(() => null);
+    if (!res.ok) return { state: "error", message: json?.error?.message ?? json?.result ?? `HTTP ${res.status}` };
+    const url: string | null = json?.result?.url ?? null;
+    const types: string[] = json?.result?.types ?? [];
+    if (!url) return { state: "missing" };
+    if (url !== expected) return { state: "other_url", types };
+    return { state: "ok", types, missingTypes: PRINTFUL_WEBHOOK_EVENTS.filter((t) => !types.includes(t)) };
+  } catch (err: any) {
+    return { state: "error", message: err?.message ?? "Network error" };
+  }
+}
+
+export async function registerPrintfulWebhook(): Promise<{ ok: true; types: string[] } | { ok: false; error: string }> {
+  const apiKey = process.env.PRINTFUL_API_KEY;
+  const url = printfulWebhookUrl();
+  if (!apiKey) return { ok: false, error: "PRINTFUL_API_KEY is not set" };
+  if (!url) return { ok: false, error: "PRINTFUL_WEBHOOK_SECRET is not set" };
+  try {
+    const res = await fetch(`${PRINTFUL_API}/webhooks`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ url, types: PRINTFUL_WEBHOOK_EVENTS }),
+      cache: "no-store",
+    });
+    const json: any = await res.json().catch(() => null);
+    if (!res.ok) return { ok: false, error: json?.error?.message ?? json?.result ?? `HTTP ${res.status}` };
+    return { ok: true, types: json?.result?.types ?? PRINTFUL_WEBHOOK_EVENTS };
+  } catch (err: any) {
+    return { ok: false, error: err?.message ?? "Network error" };
+  }
+}

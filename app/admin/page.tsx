@@ -2,7 +2,9 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/admin";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { REMOVED_BY_ARTIST } from "@/lib/trackRemoval";
-import { freezeTrack, payOwedToArtist } from "@/app/actions/admin";
+import { freezeTrack, payOwedToArtist, registerPrintfulWebhookAction } from "@/app/actions/admin";
+import { getPrintfulWebhookStatus, PRINTFUL_WEBHOOK_EVENTS } from "@/lib/printful";
+import { merchCheckoutEnabled } from "@/lib/merch";
 import { owedSummary } from "@/lib/stripe/owed";
 import { addAdmin, removeAdmin } from "@/app/actions/adminTeam";
 
@@ -24,6 +26,10 @@ export default async function AdminHomePage({
   // Money collected from fans but not yet sent to the artist (lib/stripe/owed.ts).
   const owed = await owedSummary().catch(() => []);
   const owedTotalCents = owed.reduce((s, o) => s + o.cents, 0);
+
+  // Merch Booth / Printful connection (lib/printful.ts).
+  const merchOpen = merchCheckoutEnabled();
+  const printfulHook = await getPrintfulWebhookStatus();
 
   const count = (p: PromiseLike<CountResult>) => Promise.resolve(p).then((r) => r.count ?? 0).catch(() => 0);
 
@@ -160,6 +166,44 @@ export default async function AdminHomePage({
             </div>
           </div>
         )}
+      </section>
+
+      <section className="mb-12">
+        <h2 className="font-display text-xl text-gold mb-1">Merch &amp; Printful</h2>
+        <div className="border border-paper/10 rounded-lg px-4 py-3 font-mono text-xs space-y-2">
+          <p className={merchOpen ? "text-forest" : "text-rust"}>
+            {merchOpen ? "✓ Merch store is open for orders" : "✗ Merch checkout is closed (no Printful key)"}
+          </p>
+          <p
+            className={
+              printfulHook.state === "ok" && printfulHook.missingTypes.length === 0 ? "text-forest" : "text-gold"
+            }
+          >
+            {printfulHook.state === "ok"
+              ? printfulHook.missingTypes.length === 0
+                ? `✓ Printful shipping updates connected (${printfulHook.types.join(", ")})`
+                : `Printful webhook is ours but missing: ${printfulHook.missingTypes.join(", ")}`
+              : printfulHook.state === "missing"
+                ? "Printful shipping updates not connected yet"
+                : printfulHook.state === "other_url"
+                  ? "Printful is sending updates to a different URL"
+                  : printfulHook.state === "not_configured"
+                    ? `Printful not set up: ${printfulHook.reason}`
+                    : `Couldn't reach Printful: ${printfulHook.message}`}
+          </p>
+          {printfulHook.state !== "not_configured" &&
+            !(printfulHook.state === "ok" && printfulHook.missingTypes.length === 0) && (
+              <form action={registerPrintfulWebhookAction}>
+                <button
+                  type="submit"
+                  className="px-2.5 py-1 rounded border border-gold/40 text-gold hover:bg-gold/10"
+                >
+                  Connect Printful shipping updates
+                </button>
+                <span className="text-paper/40 ml-2">({PRINTFUL_WEBHOOK_EVENTS.join(", ")})</span>
+              </form>
+            )}
+        </div>
       </section>
 
       <section className="mb-12">

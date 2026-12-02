@@ -264,3 +264,17 @@ export async function payOwedToArtist(formData: FormData) {
   );
   revalidatePath("/admin");
 }
+
+// One-time setup: tell Printful where to send shipping updates
+// (lib/printful.ts). Safe to run again -- it just replaces Printful's URL.
+export async function registerPrintfulWebhookAction() {
+  const me = await requireAdmin();
+  const { registerPrintfulWebhook } = await import("@/lib/printful");
+  const result = await registerPrintfulWebhook();
+  await logAdminAction(
+    me.email,
+    result.ok ? "Registered Printful webhook" : "Printful webhook registration failed",
+    result.ok ? `events: ${result.types.join(", ")}` : result.error
+  );
+  revalidatePath("/admin");
+}
