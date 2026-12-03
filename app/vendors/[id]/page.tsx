@@ -160,7 +160,7 @@ export default async function VendorPage({ params }: { params: { id: string } })
                   </div>
                   <p className="font-mono text-[11px] text-paper/50">
                     {p.kind === "service"
-                      ? "🗓️ Service · the vendor contacts you to schedule"
+                      ? "🗓️ Service · request a date, pay once the vendor accepts"
                       : `📦 Ships · ${p.shipping_cents > 0 ? `${formatCents(p.shipping_cents)} shipping` : "free shipping"}`}
                     {(p.image_urls ?? []).length > 1 && " · swipe for more photos"}
                   </p>

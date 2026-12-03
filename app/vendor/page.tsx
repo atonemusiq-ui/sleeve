@@ -12,6 +12,7 @@ import { payoutsReady } from "@/lib/stripe/accountStatus";
 import VendorProfileForm from "./VendorProfileForm";
 import VendorProductManager from "./VendorProductManager";
 import VendorOrders from "./VendorOrders";
+import VendorBookings from "./VendorBookings";
 import CancelVendorPlanButton from "./CancelVendorPlanButton";
 
 export const dynamic = "force-dynamic";
@@ -79,7 +80,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     await settleOwedToVendor(vendor.id);
   }
 
-  const [{ data: products }, { data: orders }] = await Promise.all([
+  const [{ data: products }, { data: orders }, { data: bookings }] = await Promise.all([
     admin
       .from("vendor_products")
       .select("id, title, description, kind, price_cents, shipping_cents, image_urls, active, frozen, created_at")
@@ -88,7 +89,15 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     admin
       .from("vendor_orders")
       .select(
-        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, booking_date, booking_time, booking_location, booking_notes, status, created_at"
+        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, status, created_at"
+      )
+      .eq("vendor_id", vendor.id)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    admin
+      .from("vendor_bookings")
+      .select(
+        "id, product_title, status, listed_price_cents, final_price_cents, requested_date, requested_time, location, notes, buyer_email, buyer_phone, vendor_payout_cents, created_at"
       )
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false })
@@ -98,6 +107,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   const live = vendor.plan_status === "active" && vendor.is_active;
   const earnedCents = (orders ?? []).filter((o) => o.status !== "refunded").reduce((sum, o) => sum + (o.vendor_payout_cents ?? 0), 0);
   const openOrders = (orders ?? []).filter((o) => o.status === "paid").length;
+  const pendingRequests = (bookings ?? []).filter((b) => b.status === "requested").length;
 
   return (
     <main className="max-w-5xl mx-auto px-6 py-12">
@@ -265,6 +275,14 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
           </li>
         </ul>
       </section>
+
+      <CollapsibleSection
+        id="bookings"
+        title={`Booking requests${pendingRequests ? ` (${pendingRequests} new)` : ""}`}
+        defaultOpen={pendingRequests > 0}
+      >
+        <VendorBookings bookings={(bookings ?? []) as any} />
+      </CollapsibleSection>
 
       <CollapsibleSection id="orders" title={`Orders${openOrders ? ` (${openOrders} to fulfill)` : ""}`} defaultOpen={openOrders > 0}>
         <VendorOrders orders={(orders ?? []) as any} />

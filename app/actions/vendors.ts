@@ -16,6 +16,9 @@ import {
   isVendorCategory,
   vendorSplit,
 } from "@/lib/vendors";
+import { newPayToken } from "@/lib/vendorBookings";
+import { createNotification } from "@/lib/notifications";
+import { sendVendorBookingRequestEmail, sendBookingDecisionEmail } from "@/lib/email";
 
 // Fyby Vendors (lib/vendors.ts). Vendor tables only have read policies
 // (supabase/vendors.sql), so every write here checks ownership against the
@@ -292,28 +295,15 @@ export async function startVendorCheckout(formData: FormData) {
     throw new Error("You can't buy your own listing.");
   }
 
-  const isService = product.kind === "service";
-  const qty = isService ? 1 : quantity;
-  const split = vendorSplit(product.price_cents, qty, isService ? 0 : product.shipping_cents);
-  const siteUrl = siteOrigin();
-
-  // Date-based booking for services: the fan picks a requested date (and
-  // optional time / location / notes). We pay-to-book now; the vendor
-  // confirms the exact time with the customer.
-  let booking: { date: string; time: string; location: string; notes: string } | null = null;
-  if (isService) {
-    const date = String(formData.get("bookingDate") ?? "").trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Pick a date for your booking.");
-    const today = new Date();
-    const todayIso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    if (date < todayIso) throw new Error("Please pick a date that isn't in the past.");
-    booking = {
-      date,
-      time: String(formData.get("bookingTime") ?? "").trim().slice(0, 60),
-      location: String(formData.get("bookingLocation") ?? "").trim().slice(0, 120),
-      notes: String(formData.get("bookingNotes") ?? "").trim().slice(0, 500),
-    };
+  // Services aren't bought outright — they're requested first, then paid once
+  // the vendor accepts (requestVendorBooking / startBookingPayment below).
+  if (product.kind === "service") {
+    throw new Error("This is a booked service — request it from the vendor's page instead.");
   }
+
+  const qty = quantity;
+  const split = vendorSplit(product.price_cents, qty, product.shipping_cents);
+  const siteUrl = siteOrigin();
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
@@ -322,21 +312,17 @@ export async function startVendorCheckout(formData: FormData) {
     // then STRIPE_TAX_ENABLED stays unset so checkout doesn't fail.
     automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
     phone_number_collection: { enabled: true },
-    ...(isService
-      ? { billing_address_collection: "required" as const }
-      : {
-          shipping_address_collection: { allowed_countries: ["US" as const] },
-          shipping_options: [
-            {
-              shipping_rate_data: {
-                type: "fixed_amount" as const,
-                display_name: `Shipping from ${vendor.business_name || "the vendor"}`,
-                fixed_amount: { amount: split.shippingCents, currency: "usd" },
-                tax_behavior: "exclusive" as const,
-              },
-            },
-          ],
-        }),
+    shipping_address_collection: { allowed_countries: ["US" as const] },
+    shipping_options: [
+      {
+        shipping_rate_data: {
+          type: "fixed_amount" as const,
+          display_name: `Shipping from ${vendor.business_name || "the vendor"}`,
+          fixed_amount: { amount: split.shippingCents, currency: "usd" },
+          tax_behavior: "exclusive" as const,
+        },
+      },
+    ],
     line_items: [
       {
         price_data: {
@@ -345,9 +331,7 @@ export async function startVendorCheckout(formData: FormData) {
           tax_behavior: "exclusive",
           product_data: {
             name: product.title,
-            description: `${isService ? "Service" : "Sold"} by ${vendor.business_name || "a Fyby vendor"}.${
-              booking ? ` Requested date: ${booking.date}${booking.time ? ` (${booking.time})` : ""}.` : ""
-            } ${VENDOR_BUYER_NOTE}`,
+            description: `Sold by ${vendor.business_name || "a Fyby vendor"}. ${VENDOR_BUYER_NOTE}`,
             ...(product.image_urls?.[0] ? { images: [product.image_urls[0]] } : {}),
           },
         },
@@ -366,14 +350,292 @@ export async function startVendorCheckout(formData: FormData) {
       platform_fee_cents: String(split.platformFeeCents),
       vendor_payout_cents: String(split.vendorPayoutCents),
       ...(user ? { buyer_id: user.id } : {}),
-      ...(booking
-        ? {
-            booking_date: booking.date,
-            ...(booking.time ? { booking_time: booking.time } : {}),
-            ...(booking.location ? { booking_location: booking.location } : {}),
-            ...(booking.notes ? { booking_notes: booking.notes } : {}),
-          }
-        : {}),
+    },
+  });
+
+  if (!session.url) throw new Error("Stripe did not return a checkout URL.");
+  redirect(session.url);
+}
+
+// ---- Request-then-pay bookings for services (lib/vendorBookings.ts) ----
+// A fan requests a service (no payment); the vendor accepts (fan then pays
+// via a secure link) or declines. Nobody is charged until accept + pay.
+
+// Public: a fan sends a booking request from a service listing. No payment.
+export async function requestVendorBooking(formData: FormData) {
+  const productId = formData.get("productId");
+  if (!isUuid(productId)) throw new Error("Unknown service.");
+
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Enter a valid email so the vendor can reach you.");
+  const phone = String(formData.get("phone") ?? "").trim().slice(0, 40) || null;
+
+  const dateRaw = String(formData.get("bookingDate") ?? "").trim();
+  let requestedDate: string | null = null;
+  if (dateRaw) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) throw new Error("That date doesn't look right.");
+    const today = new Date();
+    const todayIso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if (dateRaw < todayIso) throw new Error("Please pick a date that isn't in the past.");
+    requestedDate = dateRaw;
+  }
+  const requestedTime = String(formData.get("bookingTime") ?? "").trim().slice(0, 60) || null;
+  const location = String(formData.get("bookingLocation") ?? "").trim().slice(0, 120) || null;
+  const notes = String(formData.get("bookingNotes") ?? "").trim().slice(0, 500) || null;
+
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const admin = createServiceRoleClient();
+  const { data: product } = await admin
+    .from("vendor_products")
+    .select("id, title, kind, price_cents, active, frozen, vendor_id, vendors ( id, user_id, business_name, plan_status, is_active )")
+    .eq("id", productId)
+    .maybeSingle();
+
+  const vendor: any = Array.isArray((product as any)?.vendors) ? (product as any).vendors[0] : (product as any)?.vendors;
+  if (!product || product.kind !== "service" || !product.active || product.frozen || !vendor) {
+    throw new Error("This service isn't available right now.");
+  }
+  if (vendor.plan_status !== "active" || !vendor.is_active) {
+    throw new Error("This vendor isn't taking bookings right now.");
+  }
+  if (vendor.user_id && user?.id === vendor.user_id) {
+    throw new Error("You can't book your own service.");
+  }
+
+  const { error } = await admin.from("vendor_bookings").insert({
+    product_id: product.id,
+    vendor_id: vendor.id,
+    buyer_id: user?.id ?? null,
+    buyer_email: email,
+    buyer_phone: phone,
+    product_title: product.title,
+    listed_price_cents: product.price_cents,
+    requested_date: requestedDate,
+    requested_time: requestedTime,
+    location,
+    notes,
+    status: "requested",
+  });
+  if (error) throw new Error("Couldn't send your request. Please try again.");
+
+  try {
+    await createNotification(admin, {
+      userId: vendor.user_id,
+      type: "vendor_order",
+      title: `New booking request: ${product.title}`,
+      body: `${requestedDate ? `For ${requestedDate}. ` : ""}Accept to send a pay link, or decline. Nobody's charged yet.`,
+      link: "/vendor#orders",
+    });
+    const { data: owner } = await admin.auth.admin.getUserById(vendor.user_id);
+    if (owner?.user?.email) {
+      await sendVendorBookingRequestEmail({
+        to: owner.user.email,
+        productTitle: product.title,
+        requestedDate,
+        requestedTime,
+        location,
+        notes,
+        buyerEmail: email,
+        buyerPhone: phone,
+        portalUrl: `${siteOrigin()}/vendor#orders`,
+      });
+    }
+  } catch (err: any) {
+    console.error("Failed to alert vendor of booking request:", err.message);
+  }
+
+  redirect(`/vendors/booking-requested?v=${vendor.id}`);
+}
+
+// Vendor: accept a request. Optionally override the price and leave a note;
+// generates a pay link and emails it to the fan.
+export async function acceptVendorBooking(formData: FormData): Promise<VendorActionResult> {
+  const owned = await ownVendor();
+  if (!owned.ok) return { error: owned.error };
+  const { vendor, admin } = owned;
+
+  const bookingId = formData.get("bookingId");
+  if (!isUuid(bookingId)) return { error: "Unknown booking." };
+
+  const { data: booking } = await admin
+    .from("vendor_bookings")
+    .select("id, status, listed_price_cents, product_title, requested_date, buyer_email, pay_token")
+    .eq("id", bookingId)
+    .eq("vendor_id", vendor.id)
+    .maybeSingle();
+  if (!booking) return { error: "Unknown booking." };
+  if (booking.status !== "requested") return { error: "This request can't be accepted anymore." };
+
+  const priceRaw = formData.get("finalPrice");
+  let finalPriceCents = booking.listed_price_cents;
+  if (priceRaw != null && String(priceRaw).trim() !== "") {
+    const cents = dollarsToCents(priceRaw);
+    if (cents === null || cents < 100) return { error: "Price must be at least $1.00." };
+    if (cents > 10_000_00) return { error: "Price can't be more than $10,000." };
+    finalPriceCents = cents;
+  }
+
+  const message = String(formData.get("message") ?? "").trim().slice(0, 500) || null;
+  const payToken = booking.pay_token ?? newPayToken();
+
+  const { error } = await admin
+    .from("vendor_bookings")
+    .update({
+      status: "accepted",
+      final_price_cents: finalPriceCents,
+      vendor_message: message,
+      pay_token: payToken,
+      accepted_at: new Date().toISOString(),
+    })
+    .eq("id", booking.id)
+    .eq("vendor_id", vendor.id)
+    .eq("status", "requested");
+  if (error) return { error: error.message };
+
+  try {
+    await sendBookingDecisionEmail({
+      to: booking.buyer_email,
+      productTitle: booking.product_title,
+      businessName: vendor.business_name || "Your Fyby vendor",
+      accepted: true,
+      priceCents: finalPriceCents,
+      requestedDate: booking.requested_date,
+      vendorMessage: message,
+      payUrl: `${siteOrigin()}/book/${payToken}`,
+    });
+  } catch (err: any) {
+    console.error("Failed to email booking acceptance:", err.message);
+  }
+
+  revalidatePath("/vendor");
+  return { success: true };
+}
+
+// Vendor: decline a request (optional note). Nobody is charged.
+export async function declineVendorBooking(formData: FormData): Promise<VendorActionResult> {
+  const owned = await ownVendor();
+  if (!owned.ok) return { error: owned.error };
+  const { vendor, admin } = owned;
+
+  const bookingId = formData.get("bookingId");
+  if (!isUuid(bookingId)) return { error: "Unknown booking." };
+
+  const { data: booking } = await admin
+    .from("vendor_bookings")
+    .select("id, status, product_title, requested_date, buyer_email")
+    .eq("id", bookingId)
+    .eq("vendor_id", vendor.id)
+    .maybeSingle();
+  if (!booking) return { error: "Unknown booking." };
+  if (booking.status !== "requested") return { error: "This request can't be declined anymore." };
+
+  const message = String(formData.get("message") ?? "").trim().slice(0, 500) || null;
+
+  const { error } = await admin
+    .from("vendor_bookings")
+    .update({ status: "declined", vendor_message: message })
+    .eq("id", booking.id)
+    .eq("vendor_id", vendor.id)
+    .eq("status", "requested");
+  if (error) return { error: error.message };
+
+  try {
+    await sendBookingDecisionEmail({
+      to: booking.buyer_email,
+      productTitle: booking.product_title,
+      businessName: vendor.business_name || "Your Fyby vendor",
+      accepted: false,
+      requestedDate: booking.requested_date,
+      vendorMessage: message,
+    });
+  } catch (err: any) {
+    console.error("Failed to email booking decline:", err.message);
+  }
+
+  revalidatePath("/vendor");
+  return { success: true };
+}
+
+// Vendor: mark a paid booking completed.
+export async function markVendorBookingFulfilled(formData: FormData): Promise<VendorActionResult> {
+  const owned = await ownVendor();
+  if (!owned.ok) return { error: owned.error };
+  const bookingId = formData.get("bookingId");
+  if (!isUuid(bookingId)) return { error: "Unknown booking." };
+  const { error } = await owned.admin
+    .from("vendor_bookings")
+    .update({ status: "fulfilled" })
+    .eq("id", bookingId)
+    .eq("vendor_id", owned.vendor.id)
+    .eq("status", "paid");
+  if (error) return { error: error.message };
+  revalidatePath("/vendor");
+  return { success: true };
+}
+
+// Public: the fan pays an accepted booking via their secure link
+// (app/book/[token]). Creates the Stripe Checkout; completion is handled in
+// lib/vendorBookings.ts handleVendorBookingCheckout.
+export async function startBookingPayment(formData: FormData) {
+  const token = String(formData.get("token") ?? "").trim();
+  if (!token) throw new Error("Invalid booking link.");
+
+  const admin = createServiceRoleClient();
+  const { data: booking } = await admin
+    .from("vendor_bookings")
+    .select(
+      "id, status, product_title, final_price_cents, listed_price_cents, requested_date, requested_time, buyer_email, vendor_id, vendors ( id, business_name, stripe_account_id, plan_status, is_active )"
+    )
+    .eq("pay_token", token)
+    .maybeSingle();
+
+  const vendor: any = Array.isArray((booking as any)?.vendors) ? (booking as any).vendors[0] : (booking as any)?.vendors;
+  if (!booking || !vendor) throw new Error("This booking link isn't valid.");
+  if (booking.status === "paid" || booking.status === "fulfilled") throw new Error("This booking is already paid.");
+  if (booking.status !== "accepted") throw new Error("This booking can't be paid right now.");
+  if (vendor.plan_status !== "active" || !vendor.is_active || !vendor.stripe_account_id) {
+    throw new Error("This vendor isn't taking payments right now.");
+  }
+
+  const priceCents = booking.final_price_cents ?? booking.listed_price_cents;
+  const split = vendorSplit(priceCents, 1, 0);
+  const siteUrl = siteOrigin();
+
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
+    phone_number_collection: { enabled: true },
+    billing_address_collection: "required",
+    ...(booking.buyer_email ? { customer_email: booking.buyer_email } : {}),
+    line_items: [
+      {
+        price_data: {
+          currency: "usd",
+          unit_amount: priceCents,
+          tax_behavior: "exclusive",
+          product_data: {
+            name: booking.product_title,
+            description: `Service by ${vendor.business_name || "a Fyby vendor"}.${
+              booking.requested_date ? ` Booked for ${booking.requested_date}${booking.requested_time ? ` (${booking.requested_time})` : ""}.` : ""
+            } ${VENDOR_BUYER_NOTE}`,
+          },
+        },
+        quantity: 1,
+      },
+    ],
+    success_url: `${siteUrl}/vendors/order-success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${siteUrl}/book/${token}`,
+    metadata: {
+      type: "vendor_booking",
+      booking_id: booking.id,
+      vendor_id: vendor.id,
+      platform_fee_cents: String(split.platformFeeCents),
+      vendor_payout_cents: String(split.vendorPayoutCents),
+      ...(booking.requested_date ? { booking_date: booking.requested_date } : {}),
     },
   });
 

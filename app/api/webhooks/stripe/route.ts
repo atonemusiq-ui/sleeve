@@ -10,6 +10,7 @@ import { sendArtistSaleEmail, sendGiftClaimEmail } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
 import { LICENSE_TIERS, isLicenseTier } from "@/lib/licensing";
 import { handleVendorCheckout } from "@/lib/vendorOrders";
+import { handleVendorBookingCheckout } from "@/lib/vendorBookings";
 import { handleMerchCheckout, reverseMerchOrders, setMerchDisputeStatus } from "@/lib/merchFulfillment";
 import { randomUUID } from "crypto";
 import { headers } from "next/headers";
@@ -457,6 +458,13 @@ export async function POST(req: Request) {
     // Fyby Vendors order (app/actions/vendors.ts startVendorCheckout).
     if (session.metadata?.type === "vendor_order") {
       const result = await handleVendorCheckout(session);
+      return NextResponse.json(result.body, { status: result.status });
+    }
+
+    // Fyby Vendors booking payment (app/actions/vendors.ts
+    // startBookingPayment) — a fan paying an accepted service request.
+    if (session.metadata?.type === "vendor_booking") {
+      const result = await handleVendorBookingCheckout(session);
       return NextResponse.json(result.body, { status: result.status });
     }
 

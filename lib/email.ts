@@ -405,3 +405,117 @@ export async function sendVendorLiveEmail({
   `;
   return send(to, "Your Fyby vendor account is set up", html);
 }
+
+// Fyby Vendors — request-then-pay bookings (lib/vendorBookings.ts,
+// app/actions/vendors.ts). A fan requested a service; tell the vendor so
+// they can accept (and the fan then pays) or decline.
+export async function sendVendorBookingRequestEmail({
+  to,
+  productTitle,
+  requestedDate,
+  requestedTime,
+  location,
+  notes,
+  buyerEmail,
+  buyerPhone,
+  portalUrl,
+}: {
+  to: string;
+  productTitle: string;
+  requestedDate: string | null;
+  requestedTime: string | null;
+  location: string | null;
+  notes: string | null;
+  buyerEmail: string;
+  buyerPhone: string | null;
+  portalUrl: string;
+}): Promise<SendResult> {
+  const row = (label: string, value: string | null) =>
+    value ? `<p style="font-size: 14px; line-height: 1.5; margin: 2px 0;"><strong>${label}:</strong> ${escapeHtml(value)}</p>` : "";
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
+      <h1 style="font-size: 20px; margin-bottom: 8px;">New booking request 🗓️</h1>
+      <p style="font-size: 15px; line-height: 1.5;">
+        Someone wants to book <strong>${escapeHtml(productTitle)}</strong>. Review it in your Vendor portal and
+        <strong>accept</strong> (they'll get a link to pay) or <strong>decline</strong>. No one is charged until you accept and they pay.
+      </p>
+      ${row("Requested date", requestedDate)}
+      ${row("Preferred time", requestedTime)}
+      ${row("Where", location)}
+      ${row("Details", notes)}
+      ${row("Customer email", buyerEmail)}
+      ${row("Customer phone", buyerPhone)}
+      <p style="margin: 28px 0;">
+        <a href="${portalUrl}" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
+          Review the request
+        </a>
+      </p>
+    </div>
+  `;
+  return send(to, `New booking request: ${productTitle}`, html);
+}
+
+// Sent to the fan when the vendor accepts (with a pay link) or declines a
+// booking request.
+export async function sendBookingDecisionEmail({
+  to,
+  productTitle,
+  businessName,
+  accepted,
+  priceCents,
+  requestedDate,
+  vendorMessage,
+  payUrl,
+}: {
+  to: string;
+  productTitle: string;
+  businessName: string;
+  accepted: boolean;
+  priceCents?: number;
+  requestedDate: string | null;
+  vendorMessage: string | null;
+  payUrl?: string;
+}): Promise<SendResult> {
+  const note = vendorMessage
+    ? `<p style="font-size: 15px; line-height: 1.5; background: #f5f0e6; padding: 12px 14px; border-radius: 6px;"><strong>${escapeHtml(
+        businessName
+      )}:</strong> ${escapeHtml(vendorMessage)}</p>`
+    : "";
+  if (accepted) {
+    const price = typeof priceCents === "number" ? `$${(priceCents / 100).toFixed(2)}` : "";
+    const html = `
+      <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
+        <h1 style="font-size: 20px; margin-bottom: 8px;">Your booking was accepted ✅</h1>
+        <p style="font-size: 15px; line-height: 1.5;">
+          <strong>${escapeHtml(businessName)}</strong> accepted your request for <strong>${escapeHtml(productTitle)}</strong>${
+            requestedDate ? ` on ${escapeHtml(requestedDate)}` : ""
+          }. Pay securely through Fyby to lock it in${price ? ` — ${price}` : ""}.
+        </p>
+        ${note}
+        <p style="margin: 28px 0;">
+          <a href="${payUrl}" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
+            Pay &amp; confirm your booking
+          </a>
+        </p>
+        <p style="font-size: 13px; color: #555;">Your card is handled by Stripe, and Fyby covers every order placed here.</p>
+      </div>
+    `;
+    return send(to, `Accepted — pay to confirm: ${productTitle}`, html);
+  }
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
+      <h1 style="font-size: 20px; margin-bottom: 8px;">Update on your booking request</h1>
+      <p style="font-size: 15px; line-height: 1.5;">
+        Unfortunately <strong>${escapeHtml(businessName)}</strong> can't take your request for
+        <strong>${escapeHtml(productTitle)}</strong> right now. You weren't charged anything.
+      </p>
+      ${note}
+      <p style="margin: 24px 0;">
+        <a href="https://getfyby.com/vendors" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
+          Browse other Fyby vendors
+        </a>
+      </p>
+    </div>
+  `;
+  return send(to, `Update on your booking: ${productTitle}`, html);
+}

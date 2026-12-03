@@ -55,10 +55,6 @@ export async function handleVendorCheckout(
       shipping_address: shippingDetails
         ? { name: shippingDetails.name ?? session.customer_details?.name ?? null, ...shippingDetails.address }
         : null,
-      booking_date: m.booking_date ?? null,
-      booking_time: m.booking_time ?? null,
-      booking_location: m.booking_location ?? null,
-      booking_notes: m.booking_notes ?? null,
       stripe_session_id: session.id,
       stripe_payment_intent_id: paymentIntentId,
     })
@@ -88,9 +84,7 @@ export async function handleVendorCheckout(
     type: "vendor_order",
     title: `New ${isService ? "booking" : "order"}: ${title}`,
     body: `${quantity > 1 ? `${quantity} × ` : ""}${title}. You earn ${formatCents(payoutCents)}.${
-      isService
-        ? `${m.booking_date ? ` Requested for ${m.booking_date}${m.booking_time ? ` (${m.booking_time})` : ""}.` : ""} Contact the customer to confirm.`
-        : " Ship it to the address in your Vendor portal."
+      isService ? " Contact the customer to schedule." : " Ship it to the address in your Vendor portal."
     }`,
     link: "/vendor#orders",
   });
