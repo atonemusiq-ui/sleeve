@@ -86,6 +86,63 @@ export async function createPrintfulOrder(input: PrintfulOrderInput): Promise<Pr
   }
 }
 
+// --- Mockup Generator ------------------------------------------------------
+// Turns a flat design file into a photorealistic photo of it on the real
+// product. Async on Printful's side: create a task, then poll until it's
+// done. The returned mockup_url is TEMPORARY (Printful's CDN expires it), so
+// callers must re-host it — see lib/mockups.ts.
+export type PrintfulMockupResult =
+  | { ok: true; url: string }
+  | { ok: false; error: string };
+
+export async function generatePrintfulMockup(input: {
+  productId: number;
+  variantId: number;
+  placement: string;
+  imageUrl: string;
+}): Promise<PrintfulMockupResult> {
+  const apiKey = process.env.PRINTFUL_API_KEY;
+  if (!apiKey) return { ok: false, error: "PRINTFUL_API_KEY is not set" };
+
+  try {
+    const createRes = await fetch(`${PRINTFUL_API}/mockup-generator/create-task/${input.productId}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        variant_ids: [input.variantId],
+        format: "jpg",
+        files: [{ placement: input.placement, image_url: input.imageUrl }],
+      }),
+      cache: "no-store",
+    });
+    const createJson: any = await createRes.json().catch(() => null);
+    if (!createRes.ok) {
+      return { ok: false, error: createJson?.error?.message ?? createJson?.result ?? `HTTP ${createRes.status}` };
+    }
+    const taskKey: string | undefined = createJson?.result?.task_key;
+    if (!taskKey) return { ok: false, error: "Printful returned no task key" };
+
+    // Poll ~2s apart for up to ~26s. Mockups usually finish in 5–20s.
+    for (let i = 0; i < 13; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const taskRes = await fetch(`${PRINTFUL_API}/mockup-generator/task?task_key=${encodeURIComponent(taskKey)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        cache: "no-store",
+      });
+      const taskJson: any = await taskRes.json().catch(() => null);
+      const status: string | undefined = taskJson?.result?.status;
+      if (status === "completed") {
+        const url: string | undefined = taskJson?.result?.mockups?.[0]?.mockup_url;
+        return url ? { ok: true, url } : { ok: false, error: "No mockup in completed task" };
+      }
+      if (status === "failed") return { ok: false, error: "Printful could not render this design" };
+    }
+    return { ok: false, error: "Timed out waiting for the mockup" };
+  } catch (err: any) {
+    return { ok: false, error: err?.message ?? "Network error" };
+  }
+}
+
 // Cancels an order that hasn't gone to production yet (a refunded sale).
 // Printful refuses once printing has started; that's logged, not thrown.
 export async function cancelPrintfulOrder(externalId: string): Promise<boolean> {

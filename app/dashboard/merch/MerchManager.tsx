@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { createMerchProduct, setMerchProductActive, updateMerchPrice } from "@/app/actions/merch";
+import { createMerchProduct, setMerchProductActive, updateMerchPrice, regenerateMerchMockup } from "@/app/actions/merch";
 import { MERCH_CATALOG, MERCH_PRODUCT_KEYS, baseCostCents, type MerchProductKey } from "@/lib/merchCatalog";
 import { merchSplit, minimumPriceCents, formatCents } from "@/lib/merch";
 import type { Plan } from "@/lib/plans";
@@ -17,6 +17,7 @@ export type ManagedProduct = {
   product_key: string;
   color: string;
   design_url: string;
+  mockup_url: string | null;
   price_cents: number;
   active: boolean;
 };
@@ -284,7 +285,9 @@ function ProductRow({
   onToggle: () => void;
   onSavePrice: (productId: string, price: string) => void;
 }) {
+  const router = useRouter();
   const [price, setPrice] = useState((product.price_cents / 100).toFixed(2));
+  const [refreshing, setRefreshing] = useState(false);
   const key = product.product_key as MerchProductKey;
   const known = Boolean(MERCH_CATALOG[key]);
   const costCents = known ? baseCostCents(key, product.color) : 0;
@@ -293,7 +296,7 @@ function ProductRow({
   return (
     <li className="flex flex-wrap items-center gap-4 border border-paper/15 rounded-lg p-3">
       <div className="h-20 w-20 rounded-lg bg-[#100d16] flex items-center justify-center shrink-0">
-        <div className="w-4/5 h-4/5">{known && <MerchPreview productKey={key} color={product.color} designUrl={product.design_url} />}</div>
+        <div className="w-4/5 h-4/5">{known && <MerchPreview productKey={key} color={product.color} designUrl={product.design_url} mockupUrl={product.mockup_url} />}</div>
       </div>
       <div className="flex-1 min-w-[10rem]">
         <Link href={`/merch/${product.id}`} className="font-semibold hover:text-gold">
@@ -326,6 +329,23 @@ function ProductRow({
           Save
         </button>
       </form>
+      <button
+        type="button"
+        disabled={refreshing}
+        onClick={async () => {
+          setRefreshing(true);
+          const f = new FormData();
+          f.set("productId", product.id);
+          const res = await regenerateMerchMockup(f);
+          setRefreshing(false);
+          if (res?.error) alert(res.error);
+          else router.refresh();
+        }}
+        className="font-mono text-xs px-3 py-2 rounded-full border border-paper/25 text-paper/70 hover:bg-paper/10 disabled:opacity-50"
+        title="Generate a fresh photorealistic preview from your design"
+      >
+        {refreshing ? "Refreshing…" : "↻ Preview"}
+      </button>
       <button
         type="button"
         onClick={onToggle}

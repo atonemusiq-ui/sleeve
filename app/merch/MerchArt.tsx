@@ -87,16 +87,26 @@ const DESIGN_BOX: Record<MerchProductKey, string> = {
   mug: "left-[32%] top-[38%] w-[30%] h-[40%]",
 };
 
-// The product drawing with the artist's own design laid on top.
+// A photorealistic Printful mockup when we have one; otherwise the drawn
+// product with the artist's design laid on top (the fallback while a mockup
+// is still generating or if Printful couldn't render it).
 export function MerchPreview({
   productKey,
   color,
   designUrl,
+  mockupUrl,
 }: {
   productKey: MerchProductKey;
   color: string;
   designUrl: string | null;
+  mockupUrl?: string | null;
 }) {
+  if (mockupUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={mockupUrl} alt="" className="w-full h-full object-contain" />
+    );
+  }
   return (
     <div className="relative w-full h-full">
       <MerchArt productKey={productKey} color={color} logo={!designUrl} />

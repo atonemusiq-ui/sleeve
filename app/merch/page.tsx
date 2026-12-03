@@ -33,7 +33,7 @@ export default async function MerchPage() {
 
   const { data: rows } = await supabase
     .from("merch_products")
-    .select("id, title, product_key, color, design_url, price_cents, created_at, artists!inner ( plan, is_active, profiles ( display_name ) )")
+    .select("id, title, product_key, color, design_url, mockup_url, price_cents, created_at, artists!inner ( plan, is_active, profiles ( display_name ) )")
     .eq("active", true)
     .eq("artists.plan", "pro")
     .eq("artists.is_active", true)
@@ -46,6 +46,7 @@ export default async function MerchPage() {
     product_key: r.product_key,
     color: r.color,
     design_url: r.design_url,
+    mockup_url: r.mockup_url,
     price_cents: r.price_cents,
     artistName: r.artists?.profiles?.display_name ?? null,
   }));
@@ -88,7 +89,7 @@ export default async function MerchPage() {
         <div className="aspect-square rounded-2xl bg-[#100d16] flex items-center justify-center">
           <div className="w-3/4 h-3/4">
             {drop ? (
-              <MerchPreview productKey={drop.product_key as MerchProductKey} color={drop.color} designUrl={drop.design_url} />
+              <MerchPreview productKey={drop.product_key as MerchProductKey} color={drop.color} designUrl={drop.design_url} mockupUrl={drop.mockup_url} />
             ) : (
               <MerchArt productKey="tee" />
             )}

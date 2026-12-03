@@ -6,6 +6,9 @@ import { formatCents } from "@/lib/merch";
 import MerchManager, { type ManagedProduct } from "./MerchManager";
 
 export const dynamic = "force-dynamic";
+// Creating a product generates a Printful mockup (polls Printful for ~20s),
+// so allow this route's server actions more time than the default.
+export const maxDuration = 60;
 
 const STATUS_LABEL: Record<string, string> = {
   paid: "Paid",
@@ -38,7 +41,7 @@ export default async function DashboardMerchPage() {
   const [{ data: productRows }, { data: orderRows }] = await Promise.all([
     supabase
       .from("merch_products")
-      .select("id, title, description, product_key, color, design_url, price_cents, active, created_at")
+      .select("id, title, description, product_key, color, design_url, mockup_url, price_cents, active, created_at")
       .eq("artist_id", artist.id)
       .order("created_at", { ascending: false }),
     supabase

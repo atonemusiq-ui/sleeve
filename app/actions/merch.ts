@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { stripe } from "@/lib/stripe/server";
 import { planOf } from "@/lib/plans";
 import { isUuid } from "@/lib/uuid";
@@ -11,6 +12,7 @@ import {
   isMerchProductKey,
   variantPriceCents,
 } from "@/lib/merchCatalog";
+import { buildAndStoreMockup } from "@/lib/mockups";
 import { merchCheckoutEnabled, merchSplit, minimumPriceCents, formatCents } from "@/lib/merch";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -80,19 +82,71 @@ export async function createMerchProduct(formData: FormData): Promise<MerchActio
     return { error: `The lowest price for this item is ${formatCents(minimum)}, so you make at least $5 on each one.` };
   }
 
-  const { error } = await supabase.from("merch_products").insert({
-    artist_id: artist.id,
-    product_key: productKey,
-    color,
-    title,
-    description,
-    design_url: designUrl,
-    price_cents: priceCents,
-    active: true,
-  });
+  const { data: inserted, error } = await supabase
+    .from("merch_products")
+    .insert({
+      artist_id: artist.id,
+      product_key: productKey,
+      color,
+      title,
+      description,
+      design_url: designUrl,
+      price_cents: priceCents,
+      active: true,
+    })
+    .select("id")
+    .single();
 
   if (error) return { error: error.message };
 
+  // Generate a photorealistic mockup and store it (best-effort — falls back
+  // to the drawn preview if Printful can't render it).
+  try {
+    const admin = createServiceRoleClient();
+    const mockupUrl = await buildAndStoreMockup({
+      admin,
+      productKey,
+      color,
+      designUrl,
+      storageKey: `${artist.id}/${inserted.id}`,
+    });
+    if (mockupUrl) await admin.from("merch_products").update({ mockup_url: mockupUrl }).eq("id", inserted.id);
+  } catch (err: any) {
+    console.error("Mockup step failed (product still created):", err?.message);
+  }
+
+  revalidateMerch(artist.id);
+  return { success: true };
+}
+
+// Re-run mockup generation for a product (e.g. after it failed at creation,
+// or the artist changed the design). Dashboard "Refresh preview" button.
+export async function regenerateMerchMockup(formData: FormData): Promise<MerchActionResult> {
+  const { supabase, artist } = await currentArtist();
+  if (!artist) return { error: "You must be logged in as an artist." };
+  const productId = formData.get("productId");
+  if (!isUuid(productId)) return { error: "Unknown product." };
+
+  const { data: product } = await supabase
+    .from("merch_products")
+    .select("id, artist_id, product_key, color, design_url")
+    .eq("id", productId)
+    .eq("artist_id", artist.id)
+    .maybeSingle();
+  if (!product) return { error: "Unknown product." };
+  if (!isMerchProductKey(product.product_key)) return { error: "This product can't be previewed." };
+
+  const admin = createServiceRoleClient();
+  const mockupUrl = await buildAndStoreMockup({
+    admin,
+    productKey: product.product_key,
+    color: product.color,
+    designUrl: product.design_url,
+    storageKey: `${artist.id}/${product.id}`,
+  });
+  if (!mockupUrl) return { error: "Couldn't generate a preview right now. Please try again in a moment." };
+
+  await admin.from("merch_products").update({ mockup_url: mockupUrl }).eq("id", product.id);
   revalidateMerch(artist.id);
   return { success: true };
 }

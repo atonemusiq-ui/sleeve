@@ -9,6 +9,7 @@ export type MerchCardProduct = {
   product_key: string;
   color: string;
   design_url: string;
+  mockup_url?: string | null;
   price_cents: number;
   artistName?: string | null;
 };
@@ -23,7 +24,7 @@ export default function MerchProductCard({ product }: { product: MerchCardProduc
       <Link href={`/merch/${product.id}`} className="flex flex-col gap-3 group">
         <div className="aspect-square rounded-xl bg-[#100d16] flex items-center justify-center">
           <div className="w-4/5 h-4/5">
-            <MerchPreview productKey={product.product_key} color={product.color} designUrl={product.design_url} />
+            <MerchPreview productKey={product.product_key} color={product.color} designUrl={product.design_url} mockupUrl={product.mockup_url} />
           </div>
         </div>
         <div className="px-1 flex flex-col gap-0.5">

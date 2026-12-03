@@ -205,7 +205,7 @@ export default async function ArtistPage({
   // whatever their plan. The Booth page itself only features Pro artists.
   const { data: merchRows } = await supabase
     .from("merch_products")
-    .select("id, title, product_key, color, design_url, price_cents")
+    .select("id, title, product_key, color, design_url, mockup_url, price_cents")
     .eq("artist_id", artist.id)
     .eq("active", true)
     .order("created_at", { ascending: false });

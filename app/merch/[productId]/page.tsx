@@ -16,7 +16,7 @@ async function loadProduct(productId: string) {
   const { data } = await supabase
     .from("merch_products")
     .select(
-      "id, title, description, product_key, color, design_url, price_cents, active, artist_id, artists ( is_active, stripe_account_id, profiles ( display_name ) )"
+      "id, title, description, product_key, color, design_url, mockup_url, price_cents, active, artist_id, artists ( is_active, stripe_account_id, profiles ( display_name ) )"
     )
     .eq("id", productId)
     .maybeSingle();
@@ -60,7 +60,7 @@ export default async function MerchProductPage({ params }: { params: { productId
       <div className="mt-6 grid md:grid-cols-2 gap-10 items-start">
         <div className="aspect-square rounded-3xl bg-[#100d16] border border-paper/10 flex items-center justify-center">
           <div className="w-4/5 h-4/5">
-            <MerchPreview productKey={product.product_key} color={product.color} designUrl={product.design_url} />
+            <MerchPreview productKey={product.product_key} color={product.color} designUrl={product.design_url} mockupUrl={product.mockup_url} />
           </div>
         </div>
 
