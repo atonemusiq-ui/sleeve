@@ -88,7 +88,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     admin
       .from("vendor_orders")
       .select(
-        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, status, created_at"
+        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, booking_date, booking_time, booking_location, booking_notes, status, created_at"
       )
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false })

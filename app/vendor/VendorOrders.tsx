@@ -15,9 +15,20 @@ type Order = {
   buyer_email: string | null;
   buyer_phone: string | null;
   shipping_address: Record<string, string | null> | null;
+  booking_date: string | null;
+  booking_time: string | null;
+  booking_location: string | null;
+  booking_notes: string | null;
   status: "paid" | "fulfilled" | "refunded";
   created_at: string;
 };
+
+function formatBookingDate(iso: string) {
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
 
 export default function VendorOrders({ orders }: { orders: Order[] }) {
   if (orders.length === 0) {
@@ -55,6 +66,15 @@ function OrderRow({ order }: { order: Order }) {
         </div>
         <span className="font-mono text-sm text-forest">You earn {formatCents(order.vendor_payout_cents)}</span>
       </div>
+      {order.booking_date && (
+        <div className="font-mono text-xs text-gold border border-gold/30 bg-gold/5 rounded px-3 py-2">
+          🗓️ Requested: {formatBookingDate(order.booking_date)}
+          {order.booking_time ? ` · ${order.booking_time}` : ""}
+          {order.booking_location ? <div className="mt-0.5 text-paper/70">📍 {order.booking_location}</div> : null}
+          {order.booking_notes ? <div className="mt-0.5 text-paper/70 whitespace-pre-line">📝 {order.booking_notes}</div> : null}
+          <div className="mt-1 text-paper/50">Reach out to confirm the exact time with the customer.</div>
+        </div>
+      )}
       <div className="font-mono text-xs text-paper/70 whitespace-pre-line">
         {order.buyer_email && <div>✉️ {order.buyer_email}</div>}
         {order.buyer_phone && <div>📞 {order.buyer_phone}</div>}

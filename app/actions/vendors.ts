@@ -297,6 +297,24 @@ export async function startVendorCheckout(formData: FormData) {
   const split = vendorSplit(product.price_cents, qty, isService ? 0 : product.shipping_cents);
   const siteUrl = siteOrigin();
 
+  // Date-based booking for services: the fan picks a requested date (and
+  // optional time / location / notes). We pay-to-book now; the vendor
+  // confirms the exact time with the customer.
+  let booking: { date: string; time: string; location: string; notes: string } | null = null;
+  if (isService) {
+    const date = String(formData.get("bookingDate") ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Pick a date for your booking.");
+    const today = new Date();
+    const todayIso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    if (date < todayIso) throw new Error("Please pick a date that isn't in the past.");
+    booking = {
+      date,
+      time: String(formData.get("bookingTime") ?? "").trim().slice(0, 60),
+      location: String(formData.get("bookingLocation") ?? "").trim().slice(0, 120),
+      notes: String(formData.get("bookingNotes") ?? "").trim().slice(0, 500),
+    };
+  }
+
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     // Sales tax is added on top for the buyer once Stripe Tax is set up on
@@ -327,7 +345,9 @@ export async function startVendorCheckout(formData: FormData) {
           tax_behavior: "exclusive",
           product_data: {
             name: product.title,
-            description: `${isService ? "Service" : "Sold"} by ${vendor.business_name || "a Fyby vendor"}. ${VENDOR_BUYER_NOTE}`,
+            description: `${isService ? "Service" : "Sold"} by ${vendor.business_name || "a Fyby vendor"}.${
+              booking ? ` Requested date: ${booking.date}${booking.time ? ` (${booking.time})` : ""}.` : ""
+            } ${VENDOR_BUYER_NOTE}`,
             ...(product.image_urls?.[0] ? { images: [product.image_urls[0]] } : {}),
           },
         },
@@ -346,6 +366,14 @@ export async function startVendorCheckout(formData: FormData) {
       platform_fee_cents: String(split.platformFeeCents),
       vendor_payout_cents: String(split.vendorPayoutCents),
       ...(user ? { buyer_id: user.id } : {}),
+      ...(booking
+        ? {
+            booking_date: booking.date,
+            ...(booking.time ? { booking_time: booking.time } : {}),
+            ...(booking.location ? { booking_location: booking.location } : {}),
+            ...(booking.notes ? { booking_notes: booking.notes } : {}),
+          }
+        : {}),
     },
   });
 
