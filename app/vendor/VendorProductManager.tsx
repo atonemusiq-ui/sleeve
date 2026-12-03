@@ -229,7 +229,7 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
             key={k}
             type="button"
             onClick={() => setKind(k)}
-            disabled={Boolean(product) && (product.is_pod ? k !== "pod" : k === "pod")}
+            disabled={product ? (product.is_pod ? k !== "pod" : k === "pod") : false}
             className={`font-mono text-xs px-3 py-1.5 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed ${
               kind === k ? "border-gold bg-gold/15 text-gold" : "border-paper/20 text-paper/60"
             }`}
