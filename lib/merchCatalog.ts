@@ -31,7 +31,18 @@ export type MerchCatalogItem = {
   designTip: string;
   shipping: { firstCents: number; additionalCents: number };
   colors: Record<string, MerchVariant[]>;
+  // Hex swatch per color, for the customer's color picker.
+  colorHex: Record<string, string>;
 };
+
+// Every color a product offers, in display order (keys of its `colors` map).
+export function colorsFor(key: MerchProductKey): string[] {
+  return Object.keys(MERCH_CATALOG[key].colors);
+}
+
+export function colorHex(key: MerchProductKey, color: string): string {
+  return MERCH_CATALOG[key].colorHex[color] ?? "#888888";
+}
 
 export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
   tee: {
@@ -42,16 +53,80 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
     printfulName: "Unisex Staple T-Shirt | Bella + Canvas 3001",
     fileType: "front",
     designTip: "PNG with a transparent background, at least 4500 × 5400 px.",
+    // Curated colors (variant ids + costs from Printful's catalog API, product 71).
+    colorHex: {
+      Black: "#0c0c0c",
+      Ash: "#f0f1ea",
+      "Athletic Heather": "#cececc",
+      Forest: "#223e25",
+      Cardinal: "#890c1e",
+      "Baby Blue": "#c7d7ef",
+      Gold: "#ff9e00",
+      Berry: "#c02773",
+    },
     colors: {
       Black: [
-        { id: 9527, size: "XS", costCents: 1192 },
-        { id: 4016, size: "S", costCents: 1192 },
-        { id: 4017, size: "M", costCents: 1192 },
-        { id: 4018, size: "L", costCents: 1192 },
-        { id: 4019, size: "XL", costCents: 1192 },
-        { id: 4020, size: "2XL", costCents: 1392 },
-        { id: 5295, size: "3XL", costCents: 1592 },
-        { id: 5310, size: "4XL", costCents: 1792 },
+        { id: 4016, size: "S", costCents: 1225 },
+        { id: 4017, size: "M", costCents: 1225 },
+        { id: 4018, size: "L", costCents: 1225 },
+        { id: 4019, size: "XL", costCents: 1225 },
+        { id: 4020, size: "2XL", costCents: 1375 },
+        { id: 5295, size: "3XL", costCents: 1525 },
+      ],
+      Ash: [
+        { id: 4026, size: "S", costCents: 1225 },
+        { id: 4027, size: "M", costCents: 1225 },
+        { id: 4028, size: "L", costCents: 1225 },
+        { id: 4029, size: "XL", costCents: 1225 },
+        { id: 4030, size: "2XL", costCents: 1375 },
+        { id: 8447, size: "3XL", costCents: 1592 },
+      ],
+      "Athletic Heather": [
+        { id: 6948, size: "S", costCents: 1225 },
+        { id: 6949, size: "M", costCents: 1225 },
+        { id: 6950, size: "L", costCents: 1225 },
+        { id: 6951, size: "XL", costCents: 1225 },
+        { id: 6952, size: "2XL", costCents: 1375 },
+        { id: 6953, size: "3XL", costCents: 1525 },
+      ],
+      Forest: [
+        { id: 8451, size: "S", costCents: 1225 },
+        { id: 8452, size: "M", costCents: 1225 },
+        { id: 8453, size: "L", costCents: 1225 },
+        { id: 8454, size: "XL", costCents: 1225 },
+        { id: 8455, size: "2XL", costCents: 1375 },
+        { id: 8456, size: "3XL", costCents: 1592 },
+      ],
+      Cardinal: [
+        { id: 4061, size: "S", costCents: 1192 },
+        { id: 4062, size: "M", costCents: 1192 },
+        { id: 4063, size: "L", costCents: 1192 },
+        { id: 4064, size: "XL", costCents: 1192 },
+        { id: 4065, size: "2XL", costCents: 1392 },
+      ],
+      "Baby Blue": [
+        { id: 4036, size: "S", costCents: 1192 },
+        { id: 4037, size: "M", costCents: 1192 },
+        { id: 4038, size: "L", costCents: 1192 },
+        { id: 4039, size: "XL", costCents: 1192 },
+        { id: 4040, size: "2XL", costCents: 1392 },
+        { id: 8449, size: "3XL", costCents: 1592 },
+      ],
+      Gold: [
+        { id: 4081, size: "S", costCents: 1225 },
+        { id: 4082, size: "M", costCents: 1225 },
+        { id: 4083, size: "L", costCents: 1225 },
+        { id: 4084, size: "XL", costCents: 1225 },
+        { id: 4085, size: "2XL", costCents: 1375 },
+        { id: 5299, size: "3XL", costCents: 1592 },
+      ],
+      Berry: [
+        { id: 4041, size: "S", costCents: 1225 },
+        { id: 4042, size: "M", costCents: 1225 },
+        { id: 4043, size: "L", costCents: 1225 },
+        { id: 4044, size: "XL", costCents: 1225 },
+        { id: 4045, size: "2XL", costCents: 1375 },
+        { id: 5298, size: "3XL", costCents: 1592 },
       ],
     },
   },
@@ -63,6 +138,16 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
     printfulName: "Unisex Heavy Blend Hoodie | Gildan 18500",
     fileType: "front",
     designTip: "PNG with a transparent background, at least 3600 × 3600 px.",
+    // Curated colors (variant ids + costs from Printful's catalog API, product 146).
+    colorHex: {
+      Black: "#0b0b0b",
+      Navy: "#131928",
+      Ash: "#dedede",
+      "Forest Green": "#222e1f",
+      "Military Green": "#7e8560",
+      Maroon: "#47171c",
+      "Carolina Blue": "#8db7f6",
+    },
     colors: {
       Black: [
         { id: 5530, size: "S", costCents: 2263 },
@@ -71,6 +156,54 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
         { id: 5533, size: "XL", costCents: 2263 },
         { id: 5534, size: "2XL", costCents: 2463 },
         { id: 5535, size: "3XL", costCents: 2663 },
+      ],
+      Navy: [
+        { id: 5594, size: "S", costCents: 2263 },
+        { id: 5595, size: "M", costCents: 2263 },
+        { id: 5596, size: "L", costCents: 2263 },
+        { id: 5597, size: "XL", costCents: 2263 },
+        { id: 5598, size: "2XL", costCents: 2463 },
+        { id: 5599, size: "3XL", costCents: 2663 },
+      ],
+      Ash: [
+        { id: 20544, size: "S", costCents: 2263 },
+        { id: 20547, size: "M", costCents: 2263 },
+        { id: 20550, size: "L", costCents: 2263 },
+        { id: 20553, size: "XL", costCents: 2263 },
+        { id: 20556, size: "2XL", costCents: 2463 },
+        { id: 20559, size: "3XL", costCents: 2663 },
+      ],
+      "Forest Green": [
+        { id: 20570, size: "S", costCents: 2263 },
+        { id: 20571, size: "M", costCents: 2263 },
+        { id: 20572, size: "L", costCents: 2263 },
+        { id: 20573, size: "XL", costCents: 2263 },
+        { id: 20574, size: "2XL", costCents: 2463 },
+        { id: 20575, size: "3XL", costCents: 2663 },
+      ],
+      "Military Green": [
+        { id: 12989, size: "S", costCents: 2263 },
+        { id: 12990, size: "M", costCents: 2263 },
+        { id: 12991, size: "L", costCents: 2263 },
+        { id: 12992, size: "XL", costCents: 2263 },
+        { id: 12993, size: "2XL", costCents: 2463 },
+        { id: 12994, size: "3XL", costCents: 2663 },
+      ],
+      Maroon: [
+        { id: 5586, size: "S", costCents: 2263 },
+        { id: 5587, size: "M", costCents: 2263 },
+        { id: 5588, size: "L", costCents: 2263 },
+        { id: 5589, size: "XL", costCents: 2263 },
+        { id: 5590, size: "2XL", costCents: 2463 },
+        { id: 5591, size: "3XL", costCents: 2663 },
+      ],
+      "Carolina Blue": [
+        { id: 21635, size: "S", costCents: 2263 },
+        { id: 21636, size: "M", costCents: 2263 },
+        { id: 21637, size: "L", costCents: 2263 },
+        { id: 21638, size: "XL", costCents: 2263 },
+        { id: 21639, size: "2XL", costCents: 2463 },
+        { id: 21640, size: "3XL", costCents: 2663 },
       ],
     },
   },
@@ -85,6 +218,7 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
     // colors have to be picked per order.
     fileType: "front_dtf_hat",
     designTip: "Logo-style PNG with a transparent background, wider than tall.",
+    colorHex: { Black: "#0c0c0c", White: "#ffffff" },
     colors: {
       Black: [{ id: 7854, size: "One size", costCents: 1494 }],
       White: [{ id: 7853, size: "One size", costCents: 1494 }],
@@ -98,6 +232,7 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
     printfulName: "Eco Tote Bag | Econscious EC8000",
     fileType: "front",
     designTip: "PNG with a transparent background, at least 3000 × 3000 px.",
+    colorHex: { Black: "#0c0c0c", Oyster: "#d9cfbd" },
     colors: {
       Black: [{ id: 10457, size: "One size", costCents: 1587 }],
       Oyster: [{ id: 10458, size: "One size", costCents: 1587 }],
@@ -111,6 +246,7 @@ export const MERCH_CATALOG: Record<MerchProductKey, MerchCatalogItem> = {
     printfulName: "White Glossy Mug",
     fileType: "default",
     designTip: "PNG at least 2700 × 1050 px; wraps around the mug.",
+    colorHex: { White: "#ffffff" },
     colors: {
       White: [
         { id: 1320, size: "11 oz", costCents: 607 },

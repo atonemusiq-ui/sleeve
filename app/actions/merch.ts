@@ -292,19 +292,24 @@ export async function startMerchCheckout(formData: FormData) {
     throw new Error("This item isn't available right now.");
   }
 
-  const variant = findVariant(product.product_key, product.color, variantId);
+  // The buyer may pick any color this product type offers (all are offered);
+  // fall back to the product's default color if none/invalid was sent.
+  const requestedColor = String(formData.get("color") ?? "");
+  const color = MERCH_CATALOG[product.product_key].colors[requestedColor] ? requestedColor : product.color;
+
+  const variant = findVariant(product.product_key, color, variantId);
   if (!variant) throw new Error("Pick a size.");
 
   // The artist's price for this size; the fan's half of the card fee is
   // added on top inside merchSplit (see lib/merch.ts).
-  const artistUnitPriceCents = variantPriceCents(product.price_cents, product.product_key, product.color, variant);
+  const artistUnitPriceCents = variantPriceCents(product.price_cents, product.product_key, color, variant);
   // The artist's plan when the fan paid, snapshotted like track sales are,
   // so the split the webhook pays out is the one shown at checkout.
   const plan = planOf(artist?.plan);
   const split = merchSplit(artistUnitPriceCents, variant.costCents, quantity, plan, product.product_key);
   const shippingCents = split.shippingCents;
   const artistName = artist?.profiles?.display_name ?? "Fyby artist";
-  const variantLabel = `${product.color} / ${variant.size}`;
+  const variantLabel = `${color} / ${variant.size}`;
 
   const siteUrl = siteOrigin();
 
