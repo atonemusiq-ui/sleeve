@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { createMerchProduct, setMerchProductActive, updateMerchPrice, regenerateMerchMockup } from "@/app/actions/merch";
+import { createMerchProduct, setMerchProductActive, updateMerchPrice, regenerateMerchMockup, regenerateAllMerchMockups } from "@/app/actions/merch";
 import { MERCH_CATALOG, MERCH_PRODUCT_KEYS, baseCostCents, type MerchProductKey } from "@/lib/merchCatalog";
 import { merchSplit, minimumPriceCents, formatCents } from "@/lib/merch";
 import type { Plan } from "@/lib/plans";
@@ -77,8 +77,10 @@ export default function MerchManager({
   const [price, setPrice] = useState("30");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const missingMockups = products.filter((p) => !p.mockup_url).length;
 
   const activeColor = colors.includes(color) ? color : colors[0];
   const costCents = baseCostCents(productKey, activeColor);
@@ -257,9 +259,36 @@ export default function MerchManager({
       </section>
 
       <section aria-labelledby="your-merch-heading" className="flex flex-col gap-3">
-        <h2 id="your-merch-heading" className="font-display text-2xl">
-          Your merch
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="your-merch-heading" className="font-display text-2xl">
+            Your merch
+          </h2>
+          {missingMockups > 0 && (
+            <button
+              type="button"
+              disabled={backfilling}
+              onClick={async () => {
+                setBackfilling(true);
+                setNotice(null);
+                setError(null);
+                const res = await regenerateAllMerchMockups();
+                setBackfilling(false);
+                if (res.error) setError(res.error);
+                else {
+                  setNotice(
+                    `Updated ${res.updated ?? 0} preview${(res.updated ?? 0) === 1 ? "" : "s"}.${
+                      res.remaining ? ` ${res.remaining} more — click again to finish.` : ""
+                    }`
+                  );
+                  router.refresh();
+                }
+              }}
+              className="font-mono text-xs px-3 py-2 rounded-full border border-gold/50 text-gold hover:bg-gold/10 disabled:opacity-50"
+            >
+              {backfilling ? "Generating realistic previews…" : `✨ Generate realistic previews (${missingMockups})`}
+            </button>
+          )}
+        </div>
         {products.length === 0 ? (
           <p className="font-mono text-xs text-paper/50">Nothing listed yet.</p>
         ) : (

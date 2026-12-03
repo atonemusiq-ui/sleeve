@@ -6,8 +6,8 @@ import { formatCents } from "@/lib/merch";
 import MerchManager, { type ManagedProduct } from "./MerchManager";
 
 export const dynamic = "force-dynamic";
-// Creating a product generates a Printful mockup (polls Printful for ~20s),
-// so allow this route's server actions more time than the default.
+// Creating a product (and backfilling previews) generates Printful mockups,
+// each polling Printful for ~20s, so allow this route's actions more time.
 export const maxDuration = 60;
 
 const STATUS_LABEL: Record<string, string> = {

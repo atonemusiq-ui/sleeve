@@ -151,6 +151,56 @@ export async function regenerateMerchMockup(formData: FormData): Promise<MerchAc
   return { success: true };
 }
 
+// Backfill: generate realistic mockups for all of this artist's products
+// that don't have one yet (e.g. everything created before mockups existed).
+// Bounded per call so it stays within the route's time budget; returns the
+// counts so the UI can tell the artist to run it again if more remain.
+export async function regenerateAllMerchMockups(): Promise<MerchActionResult & { updated?: number; failed?: number; remaining?: number }> {
+  const { supabase, artist } = await currentArtist();
+  if (!artist) return { error: "You must be logged in as an artist." };
+
+  const { data: products } = await supabase
+    .from("merch_products")
+    .select("id, product_key, color, design_url")
+    .eq("artist_id", artist.id)
+    .is("mockup_url", null)
+    .order("created_at", { ascending: false });
+
+  const missing = products ?? [];
+  if (missing.length === 0) return { success: true, updated: 0, failed: 0, remaining: 0 };
+
+  const admin = createServiceRoleClient();
+  const batch = missing.slice(0, 2); // ~2 × up to 25s stays within maxDuration (60s)
+  let updated = 0;
+  let failed = 0;
+  for (const p of batch) {
+    if (!isMerchProductKey(p.product_key) || !p.design_url) {
+      failed++;
+      continue;
+    }
+    const url = await buildAndStoreMockup({
+      admin,
+      productKey: p.product_key,
+      color: p.color,
+      designUrl: p.design_url,
+      storageKey: `${artist.id}/${p.id}`,
+    });
+    if (url) {
+      await admin.from("merch_products").update({ mockup_url: url }).eq("id", p.id);
+      updated++;
+    } else {
+      failed++;
+    }
+  }
+
+  revalidateMerch(artist.id);
+  const remaining = Math.max(0, missing.length - batch.length);
+  if (updated === 0 && failed > 0) {
+    return { error: "Couldn't generate previews just now — the print service may be busy. Try again in a moment." };
+  }
+  return { success: true, updated, failed, remaining };
+}
+
 export async function setMerchProductActive(formData: FormData): Promise<MerchActionResult> {
   const { supabase, artist } = await currentArtist();
   if (!artist) return { error: "You must be logged in as an artist." };
