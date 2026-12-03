@@ -100,7 +100,17 @@ export default function CompactPlayButton({
         }}
         onTimeUpdate={(e) => {
           const audio = e.currentTarget;
-          if (audio.duration) announce({ playing: !audio.paused, progress: audio.currentTime / audio.duration });
+          // Hard 15s cap for the free preview; buyers/the artist (full via
+          // /api/stream) play the whole song. Guards against any preview
+          // file that wasn't trimmed to 15s.
+          if (!full && audio.currentTime >= 15) {
+            audio.pause();
+            audio.currentTime = 0;
+            announce({ playing: false, progress: 0 });
+            return;
+          }
+          const cap = full ? audio.duration : Math.min(audio.duration || 15, 15);
+          if (cap) announce({ playing: !audio.paused, progress: audio.currentTime / cap });
         }}
       />
     </>
