@@ -2,12 +2,23 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { PREVIEW_COOKIE, parsePhase } from "@/lib/phases";
-import { getAdmin } from "@/lib/admin";
+import { PREVIEW_COOKIE, isAdminEmail, parsePhase } from "@/lib/phases";
+import { createClient } from "@/lib/supabase/server";
 
-// Full admin check (IP allowlist + two-step login), lib/admin.ts.
+// The investor-demo preview is cosmetic and self-scoped: it only sets a
+// cookie that changes how the ADMIN'S OWN browser renders (middleware applies
+// it solely for the founder email, and never for the public site or anyone
+// else). So it's gated by the same founder-email check that decides whether
+// the switcher is shown at all (middleware.ts / lib/phaseServer.ts) — NOT the
+// full back-office lock (office-IP allowlist + two-step MFA in lib/admin.ts),
+// which is what was silently rejecting the buttons during a demo away from
+// the office. This grants no data access.
 async function requireAdmin() {
-  if (!(await getAdmin())) throw new Error("Not authorized.");
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!isAdminEmail(user?.email)) throw new Error("Not authorized.");
 }
 
 // Investor demo: shows the admin the app as it looks at one release phase.
