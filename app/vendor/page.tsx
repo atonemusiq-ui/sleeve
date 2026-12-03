@@ -83,13 +83,13 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   const [{ data: products }, { data: orders }, { data: bookings }] = await Promise.all([
     admin
       .from("vendor_products")
-      .select("id, title, description, kind, price_cents, shipping_cents, image_urls, active, frozen, created_at")
+      .select("id, title, description, kind, price_cents, shipping_cents, image_urls, active, frozen, is_pod, pod_product_key, pod_color, design_url, created_at")
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false }),
     admin
       .from("vendor_orders")
       .select(
-        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, status, created_at"
+        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, is_pod, tracking_url, status, created_at"
       )
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false })
@@ -105,8 +105,12 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   ]);
 
   const live = vendor.plan_status === "active" && vendor.is_active;
-  const earnedCents = (orders ?? []).filter((o) => o.status !== "refunded").reduce((sum, o) => sum + (o.vendor_payout_cents ?? 0), 0);
-  const openOrders = (orders ?? []).filter((o) => o.status === "paid").length;
+  const earnedCents = (orders ?? [])
+    .filter((o) => o.status !== "refunded" && o.status !== "print_failed")
+    .reduce((sum, o) => sum + (o.vendor_payout_cents ?? 0), 0);
+  // "To fulfill" = the vendor's own products they ship themselves. POD orders
+  // are printed & shipped by Fyby, so they're never in this count.
+  const openOrders = (orders ?? []).filter((o) => o.status === "paid" && !o.is_pod).length;
   const pendingRequests = (bookings ?? []).filter((b) => b.status === "requested").length;
 
   return (

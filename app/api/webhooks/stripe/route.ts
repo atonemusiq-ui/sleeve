@@ -9,7 +9,7 @@ import { premiereWindow } from "@/lib/radioPremiere";
 import { sendArtistSaleEmail, sendGiftClaimEmail } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
 import { LICENSE_TIERS, isLicenseTier } from "@/lib/licensing";
-import { handleVendorCheckout } from "@/lib/vendorOrders";
+import { handleVendorCheckout, reverseVendorPodOrders } from "@/lib/vendorOrders";
 import { handleVendorBookingCheckout } from "@/lib/vendorBookings";
 import { handleMerchCheckout, reverseMerchOrders, setMerchDisputeStatus } from "@/lib/merchFulfillment";
 import { randomUUID } from "crypto";
@@ -1250,6 +1250,13 @@ export async function POST(req: Request) {
       reason: "refund",
     });
 
+    // Vendor print-on-demand orders: same treatment (reverse payout + stop
+    // the Printful print on a full refund).
+    await reverseVendorPodOrders(supabase, paymentIntentId, {
+      refundedCents: charge.amount_refunded,
+      reason: "refund",
+    });
+
     const { data: purchases } = await supabase
       .from("purchases")
       .select(
@@ -1393,6 +1400,7 @@ export async function POST(req: Request) {
     // the query below.
     await reverseNonPurchasePayouts(supabase, paymentIntentId);
     await reverseMerchOrders(supabase, paymentIntentId, { reason: "dispute_lost" });
+    await reverseVendorPodOrders(supabase, paymentIntentId, { reason: "dispute_lost" });
 
     const { data: purchases } = await supabase
       .from("purchases")

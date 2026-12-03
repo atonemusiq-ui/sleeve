@@ -15,7 +15,18 @@ import {
   VENDOR_RATE_PERCENT,
   isVendorCategory,
   vendorSplit,
+  vendorPodSplit,
+  vendorPodMinPriceCents,
 } from "@/lib/vendors";
+import {
+  MERCH_CATALOG,
+  baseCostCents,
+  findVariant,
+  isMerchProductKey,
+  variantPriceCents,
+  shippingCents as merchShippingCents,
+} from "@/lib/merchCatalog";
+import { buildAndStoreMockup } from "@/lib/mockups";
 import { newPayToken } from "@/lib/vendorBookings";
 import { createNotification } from "@/lib/notifications";
 import { sendVendorBookingRequestEmail, sendBookingDecisionEmail } from "@/lib/email";
@@ -121,6 +132,13 @@ export async function saveVendorProduct(formData: FormData): Promise<VendorActio
   if (!owned.ok) return { error: owned.error };
   const { vendor, admin } = owned;
 
+  // Print-on-demand item: a Printful blank + the vendor's design. Fyby
+  // auto-fulfills (lib/vendorOrders.ts). Handled on its own path because it
+  // carries a blank/color/design and a generated mockup instead of photos.
+  if (formData.get("isPod") === "true") {
+    return saveVendorPodProduct(formData, vendor, admin);
+  }
+
   const productId = formData.get("productId");
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return { error: "Give your product or service a name." };
@@ -159,6 +177,79 @@ export async function saveVendorProduct(formData: FormData): Promise<VendorActio
   revalidatePath("/vendor");
   revalidatePath(`/vendors/${vendor.id}`);
   return { success: true, id: data.id };
+}
+
+// Print-on-demand product: validate the chosen Printful blank + the vendor's
+// design, save it, then generate a photorealistic mockup and store it as the
+// product photo (image_urls) so every vendor display shows it unchanged.
+async function saveVendorPodProduct(formData: FormData, vendor: any, admin: any): Promise<VendorActionResult> {
+  const productId = formData.get("productId");
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) return { error: "Give your product a name." };
+  if (title.length > 100) return { error: "Name must be 100 characters or fewer." };
+
+  const key = String(formData.get("podProductKey") ?? "");
+  if (!isMerchProductKey(key)) return { error: "Pick a product to print on." };
+  const color = String(formData.get("podColor") ?? "");
+  if (!MERCH_CATALOG[key].colors[color]) return { error: "Pick a color." };
+
+  // The design file was uploaded to the vendor's own folder of vendor-images.
+  const designUrl = ownImageUrls([String(formData.get("designUrl") ?? "")], vendor.id)[0];
+  if (!designUrl) return { error: "Upload your design file first." };
+
+  const priceCents = dollarsToCents(formData.get("price"));
+  const minimum = vendorPodMinPriceCents(baseCostCents(key, color));
+  if (priceCents === null) return { error: "Enter a price." };
+  if (priceCents < minimum) {
+    return { error: `The lowest price for this item is $${(minimum / 100).toFixed(2)}, so you make at least $5 on each one.` };
+  }
+  if (priceCents > 10_000_00) return { error: "Price can't be more than $10,000." };
+
+  const row = {
+    vendor_id: vendor.id,
+    title,
+    description: String(formData.get("description") ?? "").trim().slice(0, 2000) || null,
+    kind: "product",
+    is_pod: true,
+    pod_product_key: key,
+    pod_color: color,
+    design_url: designUrl,
+    price_cents: priceCents,
+    shipping_cents: 0, // Printful's shipping is added at checkout
+  };
+
+  let id: string;
+  if (isUuid(productId)) {
+    const { error } = await admin.from("vendor_products").update(row).eq("id", productId).eq("vendor_id", vendor.id);
+    if (error) return { error: error.message };
+    id = productId as string;
+  } else {
+    const { data, error } = await admin.from("vendor_products").insert(row).select("id").single();
+    if (error) return { error: error.message };
+    id = data.id;
+  }
+
+  // Photorealistic mockup → stored as the product photo (best-effort).
+  try {
+    const mockupUrl = await buildAndStoreMockup({
+      admin,
+      productKey: key,
+      color,
+      designUrl,
+      storageKey: `${vendor.id}/pod-${id}`,
+      bucket: "vendor-images",
+    });
+    await admin
+      .from("vendor_products")
+      .update({ image_urls: mockupUrl ? [mockupUrl] : [] })
+      .eq("id", id);
+  } catch (err: any) {
+    console.error("Vendor POD mockup step failed (product still saved):", err?.message);
+  }
+
+  revalidatePath("/vendor");
+  revalidatePath(`/vendors/${vendor.id}`);
+  return { success: true, id };
 }
 
 export async function setVendorProductActive(formData: FormData): Promise<VendorActionResult> {
@@ -279,7 +370,7 @@ export async function startVendorCheckout(formData: FormData) {
   const { data: product } = await admin
     .from("vendor_products")
     .select(
-      "id, title, kind, price_cents, shipping_cents, image_urls, active, frozen, vendor_id, vendors ( id, user_id, business_name, stripe_account_id, plan_status, is_active )"
+      "id, title, kind, price_cents, shipping_cents, image_urls, active, frozen, is_pod, pod_product_key, pod_color, design_url, vendor_id, vendors ( id, user_id, business_name, stripe_account_id, plan_status, is_active )"
     )
     .eq("id", productId)
     .maybeSingle();
@@ -299,6 +390,76 @@ export async function startVendorCheckout(formData: FormData) {
   // the vendor accepts (requestVendorBooking / startBookingPayment below).
   if (product.kind === "service") {
     throw new Error("This is a booked service — request it from the vendor's page instead.");
+  }
+
+  // Print-on-demand: the fan picks a size (Printful variant). Pricing and
+  // shipping come from the Printful catalog; Fyby fulfills via Printful and
+  // pays the vendor their margin (lib/vendorOrders.ts handleVendorCheckout).
+  if ((product as any).is_pod) {
+    const key = (product as any).pod_product_key;
+    const color = (product as any).pod_color;
+    const variantId = Math.floor(Number(formData.get("variantId")));
+    if (!isMerchProductKey(key) || !color) throw new Error("This item isn't available right now.");
+    const variant = findVariant(key, color, variantId);
+    if (!variant) throw new Error("Pick a size.");
+    if (!(product as any).design_url) throw new Error("This item isn't available right now.");
+
+    const podQty = quantity;
+    const unitRetailCents = variantPriceCents(product.price_cents, key, color, variant);
+    const shipCents = merchShippingCents(key, podQty);
+    const podSplit = vendorPodSplit(unitRetailCents, variant.costCents, podQty);
+    const siteUrlPod = siteOrigin();
+
+    const podSession = await stripe.checkout.sessions.create({
+      mode: "payment",
+      automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
+      phone_number_collection: { enabled: true },
+      shipping_address_collection: { allowed_countries: ["US" as const] },
+      shipping_options: [
+        {
+          shipping_rate_data: {
+            type: "fixed_amount" as const,
+            display_name: "Printed & shipped by Fyby's print partner",
+            fixed_amount: { amount: shipCents, currency: "usd" },
+            tax_behavior: "exclusive" as const,
+          },
+        },
+      ],
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            unit_amount: unitRetailCents,
+            tax_behavior: "exclusive",
+            product_data: {
+              name: `${product.title} — ${variant.size}`,
+              description: `By ${vendor.business_name || "a Fyby vendor"}. Made to order. ${VENDOR_BUYER_NOTE}`,
+              ...(product.image_urls?.[0] ? { images: [product.image_urls[0]] } : {}),
+            },
+          },
+          quantity: podQty,
+        },
+      ],
+      success_url: `${siteUrlPod}/vendors/order-success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${siteUrlPod}/vendors/${vendor.id}`,
+      metadata: {
+        type: "vendor_order",
+        is_pod: "true",
+        product_id: product.id,
+        vendor_id: vendor.id,
+        pod_variant_id: String(variant.id),
+        quantity: String(podQty),
+        unit_price_cents: String(unitRetailCents),
+        unit_cost_cents: String(variant.costCents),
+        shipping_cents: String(shipCents),
+        platform_fee_cents: String(podSplit.platformFeeCents),
+        vendor_payout_cents: String(podSplit.vendorPayoutCents),
+        ...(user ? { buyer_id: user.id } : {}),
+      },
+    });
+
+    if (!podSession.url) throw new Error("Stripe did not return a checkout URL.");
+    redirect(podSession.url);
   }
 
   const qty = quantity;

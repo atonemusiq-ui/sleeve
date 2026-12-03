@@ -4,7 +4,22 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/uuid";
 import { VENDOR_BUYER_NOTE, formatCents, vendorCategoryLabel } from "@/lib/vendors";
+import { isMerchProductKey, variantsFor, variantPriceCents } from "@/lib/merchCatalog";
 import VendorBuyForm from "./VendorBuyForm";
+
+// Fan-facing size variants for a vendor print-on-demand item, priced off the
+// vendor's base price plus Printful's per-size upcharge (same as the Merch
+// Booth).
+function podVariantsFor(p: any): { id: number; size: string; priceCents: number }[] | undefined {
+  if (!p.is_pod || !isMerchProductKey(p.pod_product_key) || !p.pod_color) return undefined;
+  const variants = variantsFor(p.pod_product_key, p.pod_color);
+  if (variants.length === 0) return undefined;
+  return variants.map((v) => ({
+    id: v.id,
+    size: v.size,
+    priceCents: variantPriceCents(p.price_cents, p.pod_product_key, p.pod_color, v),
+  }));
+}
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +34,7 @@ async function loadVendor(id: string) {
   if (!vendor) return null;
   const { data: products } = await supabase
     .from("vendor_products")
-    .select("id, title, description, kind, price_cents, shipping_cents, image_urls")
+    .select("id, title, description, kind, price_cents, shipping_cents, image_urls, is_pod, pod_product_key, pod_color")
     .eq("vendor_id", id)
     .eq("active", true)
     .eq("frozen", false)
@@ -161,6 +176,8 @@ export default async function VendorPage({ params }: { params: { id: string } })
                   <p className="font-mono text-[11px] text-paper/50">
                     {p.kind === "service"
                       ? "🗓️ Service · request a date, pay once the vendor accepts"
+                      : p.is_pod
+                      ? "📦 Made to order · printed & shipped by Fyby · shipping at checkout"
                       : `📦 Ships · ${p.shipping_cents > 0 ? `${formatCents(p.shipping_cents)} shipping` : "free shipping"}`}
                     {(p.image_urls ?? []).length > 1 && " · swipe for more photos"}
                   </p>
@@ -169,7 +186,7 @@ export default async function VendorPage({ params }: { params: { id: string } })
                     {isOwner ? (
                       <p className="font-mono text-xs text-gold">★ Your listing</p>
                     ) : canSell ? (
-                      <VendorBuyForm productId={p.id} isService={p.kind === "service"} />
+                      <VendorBuyForm productId={p.id} isService={p.kind === "service"} pod={podVariantsFor(p)} />
                     ) : (
                       <p className="font-mono text-xs text-paper/50">Not taking orders right now.</p>
                     )}

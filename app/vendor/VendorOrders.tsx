@@ -15,8 +15,21 @@ type Order = {
   buyer_email: string | null;
   buyer_phone: string | null;
   shipping_address: Record<string, string | null> | null;
-  status: "paid" | "fulfilled" | "refunded";
+  is_pod?: boolean;
+  tracking_url?: string | null;
+  status: "paid" | "fulfilled" | "refunded" | "sent_to_printer" | "test_mode" | "print_failed" | "shipped" | "disputed";
   created_at: string;
+};
+
+const POD_STATUS: Record<string, { text: string; cls: string }> = {
+  paid: { text: "Paid", cls: "text-gold" },
+  sent_to_printer: { text: "🖨️ At the printer", cls: "text-gold" },
+  test_mode: { text: "Test order", cls: "text-paper/50" },
+  shipped: { text: "✓ Shipped", cls: "text-forest" },
+  print_failed: { text: "⚠ Needs attention — Fyby is on it", cls: "text-rust" },
+  refunded: { text: "Refunded", cls: "text-rust" },
+  disputed: { text: "Disputed", cls: "text-rust" },
+  fulfilled: { text: "✓ Completed", cls: "text-forest" },
 };
 
 export default function VendorOrders({ orders }: { orders: Order[] }) {
@@ -61,7 +74,19 @@ function OrderRow({ order }: { order: Order }) {
         {address && <div className="mt-1">📦 Ship to:{"\n"}{address}</div>}
       </div>
       <div className="flex items-center gap-3">
-        {order.status === "paid" ? (
+        {order.is_pod ? (
+          <span className={`font-mono text-xs ${(POD_STATUS[order.status] ?? POD_STATUS.paid).cls}`}>
+            {(POD_STATUS[order.status] ?? POD_STATUS.paid).text}
+            {order.status === "shipped" && order.tracking_url && (
+              <>
+                {" · "}
+                <a href={order.tracking_url} target="_blank" rel="noopener noreferrer" className="underline hover:text-gold">
+                  Track
+                </a>
+              </>
+            )}
+          </span>
+        ) : order.status === "paid" ? (
           <button
             type="button"
             disabled={pending}

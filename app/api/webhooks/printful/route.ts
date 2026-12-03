@@ -3,6 +3,49 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { createNotification } from "@/lib/notifications";
 import { sendMerchShippedEmail } from "@/lib/email";
 
+// Printful updates for a vendor print-on-demand order (lib/vendorOrders.ts).
+async function handleVendorPodWebhook(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  order: any,
+  type: string,
+  payload: any
+) {
+  const vendorUserId = order.vendors?.user_id ?? null;
+
+  if (type === "package_shipped") {
+    const shipment = payload?.data?.shipment ?? {};
+    const trackingUrl: string | null = shipment.tracking_url ?? null;
+    const carrier: string | null = shipment.carrier ?? null;
+    if (order.status !== "shipped" && order.status !== "refunded") {
+      await supabase
+        .from("vendor_orders")
+        .update({ status: "shipped", tracking_url: trackingUrl, carrier })
+        .eq("id", order.id);
+      if (order.buyer_email) {
+        await sendMerchShippedEmail({ to: order.buyer_email, productTitle: order.product_title, trackingUrl, carrier });
+      }
+    }
+  }
+
+  if (type === "order_failed" || type === "order_canceled") {
+    console.error(`Printful reported ${type} for vendor order ${order.id} — needs manual review.`);
+    if (order.status !== "refunded") {
+      await supabase.from("vendor_orders").update({ status: "print_failed" }).eq("id", order.id);
+    }
+    if (vendorUserId) {
+      await createNotification(supabase, {
+        userId: vendorUserId,
+        type: "vendor_order",
+        title: "An order needs attention",
+        body: `Printful couldn't complete ${order.product_title}. Fyby will sort it out with the buyer.`,
+        link: "/vendor#orders",
+      });
+    }
+  }
+
+  return NextResponse.json({ received: true });
+}
+
 // Printful order updates for the Merch Booth. Set this URL as the webhook in
 // Printful (Settings > API > Webhooks), with the secret as a query string:
 //   https://getfyby.com/api/webhooks/printful?secret=<PRINTFUL_WEBHOOK_SECRET>
@@ -39,7 +82,17 @@ export async function POST(req: Request) {
     .eq("id", orderId)
     .maybeSingle();
 
-  if (!order) return NextResponse.json({ received: true });
+  // Not a Merch Booth order? It may be a vendor print-on-demand order
+  // (lib/vendorOrders.ts handleVendorPodCheckout), matched on the same id.
+  if (!order) {
+    const { data: vendorOrder } = await supabase
+      .from("vendor_orders")
+      .select("id, status, buyer_email, product_title, vendor_id, vendors ( user_id )")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (vendorOrder) return handleVendorPodWebhook(supabase, vendorOrder, type, payload);
+    return NextResponse.json({ received: true });
+  }
 
   if (type === "package_shipped") {
     const shipment = payload?.data?.shipment ?? {};

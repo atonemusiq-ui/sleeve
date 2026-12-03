@@ -63,6 +63,27 @@ export function vendorSplit(unitPriceCents: number, quantity: number, shippingPe
   return { itemsCents, shippingCents, platformFeeCents, vendorPayoutCents };
 }
 
+// Print-on-demand split. Unlike a vendor's own product (where shipping is
+// theirs to keep), a POD item is printed and shipped by Printful, which Fyby
+// pays. So Fyby's cut is taken on the vendor's PROFIT (retail minus Printful's
+// base cost), not the full price — the base cost and shipping pass straight
+// through to Printful. The vendor keeps profit minus Fyby's rate; Fyby nets
+// its fee (and absorbs card fees from it, same as a normal vendor sale).
+export function vendorPodSplit(retailUnitCents: number, baseCostUnitCents: number, quantity: number) {
+  const profitCents = Math.max(0, (retailUnitCents - baseCostUnitCents) * quantity);
+  const platformFeeCents = Math.round((profitCents * VENDOR_PLAN.rateBps) / 10000);
+  const vendorPayoutCents = Math.max(0, profitCents - platformFeeCents);
+  return { profitCents, platformFeeCents, vendorPayoutCents };
+}
+
+// Lowest retail a vendor may set on a POD item: Printful's base cost + $5
+// profit, same floor the Merch Booth uses.
+export const VENDOR_POD_MIN_PROFIT_CENTS = 500;
+
+export function vendorPodMinPriceCents(baseCostCents: number): number {
+  return baseCostCents + VENDOR_POD_MIN_PROFIT_CENTS;
+}
+
 export function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }

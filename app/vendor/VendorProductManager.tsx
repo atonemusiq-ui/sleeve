@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { saveVendorProduct, setVendorProductActive, deleteVendorProduct } from "@/app/actions/vendors";
-import { MAX_VENDOR_PHOTOS, VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents, vendorSplit } from "@/lib/vendors";
+import { MAX_VENDOR_PHOTOS, VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents, vendorSplit, vendorPodMinPriceCents, vendorPodSplit } from "@/lib/vendors";
+import { MERCH_CATALOG, MERCH_PRODUCT_KEYS, baseCostCents, type MerchProductKey } from "@/lib/merchCatalog";
 import { safeFileName } from "@/lib/uploadFile";
 
 type Product = {
@@ -17,7 +18,15 @@ type Product = {
   image_urls: string[];
   active: boolean;
   frozen: boolean;
+  is_pod?: boolean;
+  pod_product_key?: string | null;
+  pod_color?: string | null;
+  design_url?: string | null;
 };
+
+// The three listing types the form offers. "pod" is print-on-demand: a
+// Printful blank + the vendor's design, auto-fulfilled by Fyby.
+type ListingKind = "product" | "service" | "pod";
 
 const input = "w-full bg-paper/5 border border-paper/20 rounded px-3 py-2 text-paper";
 const label = "block font-mono text-xs text-paper/60 mb-1";
@@ -74,7 +83,11 @@ function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void
           <span className="font-mono text-sm text-forest flex-shrink-0">{formatCents(product.price_cents)}</span>
         </div>
         <p className="font-mono text-[11px] text-paper/50">
-          {product.kind === "service" ? "Service" : `Product · shipping ${formatCents(product.shipping_cents)}`}
+          {product.is_pod
+            ? "👕 Print-on-demand"
+            : product.kind === "service"
+            ? "Service"
+            : `Product · shipping ${formatCents(product.shipping_cents)}`}
           {!product.active && " · Hidden"}
           {product.frozen && " · Under review"}
         </p>
@@ -118,7 +131,7 @@ function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void
 
 function ProductForm({ vendorId, product, onDone }: { vendorId: string; product: Product | null; onDone: () => void }) {
   const router = useRouter();
-  const [kind, setKind] = useState<"product" | "service">(product?.kind ?? "product");
+  const [kind, setKind] = useState<ListingKind>(product?.is_pod ? "pod" : product?.kind ?? "product");
   const [price, setPrice] = useState(product ? (product.price_cents / 100).toFixed(2) : "");
   const [shipping, setShipping] = useState(product ? (product.shipping_cents / 100).toFixed(2) : "0.00");
   const [images, setImages] = useState<string[]>(product?.image_urls ?? []);
@@ -126,8 +139,40 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
+  // Print-on-demand state.
+  const [podKey, setPodKey] = useState<MerchProductKey>((product?.pod_product_key as MerchProductKey) || "tee");
+  const podColors = Object.keys(MERCH_CATALOG[podKey].colors);
+  const [podColor, setPodColor] = useState<string>(product?.pod_color || Object.keys(MERCH_CATALOG[podKey].colors)[0]);
+  const [designUrl, setDesignUrl] = useState<string | null>(product?.design_url ?? null);
+  const [designUploading, setDesignUploading] = useState(false);
+
   const priceCents = Math.round(Number(price) * 100) || 0;
-  const preview = vendorSplit(priceCents, 1, kind === "service" ? 0 : Math.round(Number(shipping) * 100) || 0);
+  const podBaseCost = baseCostCents(podKey, podColors.includes(podColor) ? podColor : podColors[0]);
+  const podMin = vendorPodMinPriceCents(podBaseCost);
+  const preview =
+    kind === "pod"
+      ? vendorPodSplit(priceCents, podBaseCost, 1)
+      : vendorSplit(priceCents, 1, kind === "service" ? 0 : Math.round(Number(shipping) * 100) || 0);
+
+  // Keep the color valid when the blank changes.
+  function changePodKey(k: MerchProductKey) {
+    setPodKey(k);
+    const colors = Object.keys(MERCH_CATALOG[k].colors);
+    if (!colors.includes(podColor)) setPodColor(colors[0]);
+  }
+
+  async function uploadDesign(file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setError("Your design must be an image file (PNG recommended).");
+    setError(null);
+    setDesignUploading(true);
+    const supabase = createClient();
+    const path = `${vendorId}/design-${Date.now()}-${safeFileName(file.name, "design")}`;
+    const { error: upErr } = await supabase.storage.from("vendor-images").upload(path, file);
+    if (upErr) setError(`Design upload failed: ${upErr.message}`);
+    else setDesignUrl(supabase.storage.from("vendor-images").getPublicUrl(path).data.publicUrl);
+    setDesignUploading(false);
+  }
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -154,9 +199,18 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
       action={(formData) => {
         setError(null);
         if (product) formData.set("productId", product.id);
-        formData.set("kind", kind);
-        formData.delete("imageUrls");
-        images.forEach((u) => formData.append("imageUrls", u));
+        if (kind === "pod") {
+          if (!designUrl) return setError("Upload your design file first.");
+          formData.set("isPod", "true");
+          formData.set("kind", "product");
+          formData.set("podProductKey", podKey);
+          formData.set("podColor", podColor);
+          formData.set("designUrl", designUrl);
+        } else {
+          formData.set("kind", kind);
+          formData.delete("imageUrls");
+          images.forEach((u) => formData.append("imageUrls", u));
+        }
         start(async () => {
           const result = await saveVendorProduct(formData);
           if (result.error) return setError(result.error);
@@ -169,46 +223,96 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
       <h3 className="font-display text-lg text-gold">{product ? "Edit listing" : "New listing"}</h3>
       {error && <p className="text-rust font-mono text-sm">{error}</p>}
 
-      <div className="flex gap-2">
-        {(["product", "service"] as const).map((k) => (
+      <div className="flex flex-wrap gap-2">
+        {(["product", "service", "pod"] as const).map((k) => (
           <button
             key={k}
             type="button"
             onClick={() => setKind(k)}
-            className={`font-mono text-xs px-3 py-1.5 rounded-full border ${
+            disabled={Boolean(product) && (product.is_pod ? k !== "pod" : k === "pod")}
+            className={`font-mono text-xs px-3 py-1.5 rounded-full border disabled:opacity-40 disabled:cursor-not-allowed ${
               kind === k ? "border-gold bg-gold/15 text-gold" : "border-paper/20 text-paper/60"
             }`}
           >
-            {k === "product" ? "📦 Product (ships)" : "🗓️ Service (booked)"}
+            {k === "product" ? "📦 Product (you ship)" : k === "service" ? "🗓️ Service (booked)" : "👕 Print-on-demand"}
           </button>
         ))}
       </div>
+      {kind === "pod" && (
+        <p className="font-mono text-[11px] text-paper/60 -mt-2">
+          Upload a design, pick a blank, set a price. Fyby&apos;s print partner makes and ships each one when a customer
+          orders — no inventory, nothing for you to ship.
+        </p>
+      )}
 
-      <div>
-        <span className={label}>Photos (up to {MAX_VENDOR_PHOTOS}) — show examples of your work or product</span>
-        <div className="flex flex-wrap gap-2">
-          {images.map((url) => (
-            <div key={url} className="relative w-24 h-24 rounded overflow-hidden border border-paper/20">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url} alt="" className="w-full h-full object-cover" />
-              <button
-                type="button"
-                onClick={() => setImages((prev) => prev.filter((u) => u !== url))}
-                className="absolute top-1 right-1 bg-ink/80 text-paper rounded-full w-6 h-6 text-xs"
-                aria-label="Remove photo"
-              >
-                ✕
-              </button>
+      {kind === "pod" ? (
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className={label}>What to print on</label>
+              <select value={podKey} onChange={(e) => changePodKey(e.target.value as MerchProductKey)} className={input}>
+                {MERCH_PRODUCT_KEYS.map((k) => (
+                  <option key={k} value={k} className="bg-ink">
+                    {MERCH_CATALOG[k].label}
+                  </option>
+                ))}
+              </select>
             </div>
-          ))}
-          {images.length < MAX_VENDOR_PHOTOS && (
-            <label className="w-24 h-24 rounded border border-dashed border-paper/30 flex flex-col items-center justify-center font-mono text-[11px] text-paper/60 cursor-pointer hover:bg-paper/10">
-              {uploading ? "Uploading…" : <>📷<span className="mt-1">Add photos</span></>}
-              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(e.target.files)} />
-            </label>
-          )}
+            <div>
+              <label className={label}>Color</label>
+              <select value={podColor} onChange={(e) => setPodColor(e.target.value)} className={input}>
+                {podColors.map((c) => (
+                  <option key={c} value={c} className="bg-ink">
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <span className={label}>Your design — {MERCH_CATALOG[podKey].designTip}</span>
+            <div className="flex items-center gap-3">
+              {designUrl && (
+                <div className="w-24 h-24 rounded overflow-hidden border border-paper/20 bg-paper/10 flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={designUrl} alt="" className="w-full h-full object-contain" />
+                </div>
+              )}
+              <label className="w-24 h-24 rounded border border-dashed border-paper/30 flex flex-col items-center justify-center font-mono text-[11px] text-paper/60 cursor-pointer hover:bg-paper/10 text-center px-1">
+                {designUploading ? "Uploading…" : <>🎨<span className="mt-1">{designUrl ? "Replace" : "Upload design"}</span></>}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDesign(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
+            <p className="font-mono text-[10px] text-paper/40 mt-1">We&apos;ll generate a realistic product photo from your design.</p>
+          </div>
+        </>
+      ) : (
+        <div>
+          <span className={label}>Photos (up to {MAX_VENDOR_PHOTOS}) — show examples of your work or product</span>
+          <div className="flex flex-wrap gap-2">
+            {images.map((url) => (
+              <div key={url} className="relative w-24 h-24 rounded overflow-hidden border border-paper/20">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt="" className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setImages((prev) => prev.filter((u) => u !== url))}
+                  className="absolute top-1 right-1 bg-ink/80 text-paper rounded-full w-6 h-6 text-xs"
+                  aria-label="Remove photo"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+            {images.length < MAX_VENDOR_PHOTOS && (
+              <label className="w-24 h-24 rounded border border-dashed border-paper/30 flex flex-col items-center justify-center font-mono text-[11px] text-paper/60 cursor-pointer hover:bg-paper/10">
+                {uploading ? "Uploading…" : <>📷<span className="mt-1">Add photos</span></>}
+                <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(e.target.files)} />
+              </label>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div>
         <label className={label}>Name</label>
@@ -236,8 +340,13 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className={label}>Price ($)</label>
+          <label className={label}>Price ($){kind === "pod" ? " — base size" : ""}</label>
           <input name="price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" required placeholder="25.00" className={input} />
+          {kind === "pod" && (
+            <p className="font-mono text-[10px] text-paper/50 mt-1">
+              Lowest price: {formatCents(podMin)} (Printful&apos;s cost {formatCents(podBaseCost)} + $5). Bigger sizes add Printful&apos;s size upcharge automatically.
+            </p>
+          )}
         </div>
         {kind === "product" && (
           <div>
@@ -250,7 +359,8 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
       {priceCents >= 100 && (
         <p className="font-mono text-xs text-paper/70">
           On a {formatCents(priceCents)} sale you get <span className="text-forest">{formatCents(preview.vendorPayoutCents)}</span>
-          {kind === "product" && preview.shippingCents > 0 ? " (including shipping)" : ""}. Fyby&apos;s {VENDOR_RATE_PERCENT}%:{" "}
+          {kind === "product" && "shippingCents" in preview && preview.shippingCents > 0 ? " (including shipping)" : ""}
+          {kind === "pod" ? " (after Printful's cost)" : ""}. Fyby&apos;s {VENDOR_RATE_PERCENT}%:{" "}
           {formatCents(preview.platformFeeCents)}. {VENDOR_BUYER_NOTE}
         </p>
       )}

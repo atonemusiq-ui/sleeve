@@ -19,8 +19,9 @@ export async function buildAndStoreMockup(opts: {
   color: string;
   designUrl: string;
   storageKey: string; // path within the bucket, without extension
+  bucket?: string; // defaults to merch-mockups; vendor POD uses vendor-images
 }): Promise<string | null> {
-  const { admin, productKey, color, designUrl, storageKey } = opts;
+  const { admin, productKey, color, designUrl, storageKey, bucket = "merch-mockups" } = opts;
   const item = MERCH_CATALOG[productKey];
   if (!item) return null;
   const variant = variantsFor(productKey, color)[0];
@@ -47,7 +48,7 @@ export async function buildAndStoreMockup(opts: {
     const ext = contentType.includes("png") ? "png" : "jpg";
     const bytes = new Uint8Array(await res.arrayBuffer());
     const path = `${storageKey}.${ext}`;
-    const { error } = await admin.storage.from("merch-mockups").upload(path, bytes, {
+    const { error } = await admin.storage.from(bucket).upload(path, bytes, {
       contentType,
       upsert: true,
     });
@@ -55,7 +56,7 @@ export async function buildAndStoreMockup(opts: {
       console.error("Failed to store mockup:", error.message);
       return null;
     }
-    return admin.storage.from("merch-mockups").getPublicUrl(path).data.publicUrl;
+    return admin.storage.from(bucket).getPublicUrl(path).data.publicUrl;
   } catch (err: any) {
     console.error("Failed to re-host mockup:", err?.message);
     return null;
