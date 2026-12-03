@@ -24,7 +24,14 @@ async function loadVendor(id: string) {
     .eq("active", true)
     .eq("frozen", false)
     .order("created_at", { ascending: false });
-  return { vendor, products: products ?? [] };
+  // Linked artist account (same login) — powers the cross-link between an
+  // artist page and their vendor storefront.
+  const { data: linkedArtist } = await supabase
+    .from("artists")
+    .select("id, is_active, profiles ( display_name )")
+    .eq("user_id", vendor.user_id)
+    .maybeSingle();
+  return { vendor, products: products ?? [], linkedArtist: linkedArtist as any };
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
@@ -41,7 +48,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 export default async function VendorPage({ params }: { params: { id: string } }) {
   const data = await loadVendor(params.id);
   if (!data) notFound();
-  const { vendor, products } = data;
+  const { vendor, products, linkedArtist } = data;
+  const linkedArtistName = linkedArtist?.profiles?.display_name ?? null;
 
   const supabase = createClient();
   const {
@@ -103,6 +111,14 @@ export default async function VendorPage({ params }: { params: { id: string } })
               <a href="#shop" className="font-mono text-sm px-4 py-2.5 rounded-full bg-gold text-ink font-semibold hover:opacity-90">
                 Shop on Fyby
               </a>
+            )}
+            {linkedArtist?.is_active && (
+              <Link
+                href={`/artists/${linkedArtist.id}`}
+                className="font-mono text-sm px-4 py-2.5 rounded-full border border-paper/30 text-paper/85 hover:border-gold hover:text-gold"
+              >
+                🎵 {linkedArtistName ? `${linkedArtistName}'s music` : "Also an artist"} →
+              </Link>
             )}
             {isOwner && (
               <Link href="/vendor" className="font-mono text-xs px-3 py-2.5 rounded-full border border-paper/30 text-paper/80 hover:bg-paper/10">

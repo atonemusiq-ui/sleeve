@@ -5,7 +5,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import CollapsibleSection from "@/app/CollapsibleSection";
 import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
 import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents } from "@/lib/vendors";
-import { startVendorPlanCheckout } from "@/app/actions/vendors";
+import { startVendorPlanCheckout, openVendorStorefront } from "@/app/actions/vendors";
 import { connectVendorStripeAccount } from "@/app/actions/stripe-connect";
 import { settleOwedToVendor } from "@/lib/stripe/owed";
 import { payoutsReady } from "@/lib/stripe/accountStatus";
@@ -37,15 +37,28 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   if (!vendor) {
     const { data: profile } = await admin.from("profiles").select("role, display_name").eq("id", user.id).maybeSingle();
     if (profile?.role !== "vendor") {
+      // An artist or fan who hasn't opened a storefront yet. They can open
+      // one linked to this same login (openVendorStorefront creates the
+      // vendors row), so an artist can run both from one account.
+      const { data: artistRow } = await admin.from("artists").select("id").eq("user_id", user.id).maybeSingle();
       return (
         <main className="max-w-xl mx-auto px-6 py-24 text-center">
-          <h1 className="font-display text-3xl text-gold mb-4">Vendor portal</h1>
+          <h1 className="font-display text-3xl text-gold mb-3">Open a Vendor storefront</h1>
           <p className="text-paper/70 mb-8">
-            This account isn&apos;t a vendor account. To sell products or services on Fyby, create a vendor account
-            with a different email.
+            Sell products or offer services on Fyby — photography, catering, DJ sets, gear and more — with your own
+            storefront page, secure checkout and payouts to your bank.
+            {artistRow ? " It links to your artist account, so you run both from this one login." : ""}
           </p>
-          <Link href="/vendors" className="font-mono text-sm px-4 py-2 rounded border border-gold/40 text-gold hover:bg-gold/10">
-            Browse Fyby Vendors
+          <form action={openVendorStorefront}>
+            <button
+              type="submit"
+              className="font-mono text-sm px-5 py-2.5 rounded-full bg-flame text-ink font-semibold hover:bg-gold"
+            >
+              Open my Vendor storefront
+            </button>
+          </form>
+          <Link href="/vendors" className="inline-block mt-5 font-mono text-xs text-paper/60 hover:text-gold">
+            Browse Fyby Vendors first
           </Link>
         </main>
       );

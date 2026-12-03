@@ -27,7 +27,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: { c?
   if (category) query = query.contains("categories", [category]);
   if (q) {
     const term = q.replace(/[%,()*]/g, "");
-    query = query.or(`business_name.ilike.%${term}%,tagline.ilike.%${term}%`);
+    query = query.or(`business_name.ilike.%${term}%,tagline.ilike.%${term}%,city.ilike.%${term}%`);
   }
   const { data: vendors } = await query.order("created_at", { ascending: false }).limit(200);
 
@@ -61,7 +61,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: { c?
           <input
             name="q"
             defaultValue={q}
-            placeholder="Search vendors…"
+            placeholder="Search vendors or city…"
             className="flex-1 bg-paper/5 border border-paper/20 rounded-full px-4 py-2 text-paper font-mono text-sm"
           />
           <button className="font-mono text-xs px-4 py-2 rounded-full border border-gold/40 text-gold hover:bg-gold/10">Search</button>

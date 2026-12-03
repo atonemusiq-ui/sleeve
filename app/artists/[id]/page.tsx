@@ -213,6 +213,15 @@ export default async function ArtistPage({
   // Whether to show the merch section and the hero "Shop merch" shortcut.
   const hasMerch = featureOn("merch") && (artist as any).is_active && merchProducts.length > 0;
 
+  // Linked vendor storefront (same login) — shows a cross-link when live.
+  const { data: linkedVendor } = await supabase
+    .from("vendors")
+    .select("id, business_name")
+    .eq("user_id", (artist as any).user_id)
+    .eq("plan_status", "active")
+    .eq("is_active", true)
+    .maybeSingle();
+
   // Fyby Connect (app/connect): the roles this artist offers, if they've
   // set up a Connect profile and are taking requests.
   const { data: connectProfile } = await supabase
@@ -334,6 +343,14 @@ export default async function ArtistPage({
               >
                 <span aria-hidden="true">🛍</span> Shop merch
               </a>
+            )}
+            {linkedVendor && (
+              <Link
+                href={`/vendors/${linkedVendor.id}`}
+                className="inline-flex items-center gap-1.5 font-mono text-xs px-3 py-1.5 rounded-full border border-paper/25 text-paper/80 hover:border-gold hover:text-gold"
+              >
+                <span aria-hidden="true">🛍️</span> Vendor store
+              </Link>
             )}
           </div>
         </div>

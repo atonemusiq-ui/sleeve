@@ -352,3 +352,23 @@ export async function startVendorCheckout(formData: FormData) {
   if (!session.url) throw new Error("Stripe did not return a checkout URL.");
   redirect(session.url);
 }
+
+// Open a Vendor storefront for the signed-in user (artist, fan or vendor),
+// linked to the same login. Creating a vendors row alongside an existing
+// artists row is what "links" the two: both share one user_id, so each
+// page can show a cross-link to the other. Safe to call repeatedly.
+export async function openVendorStorefront() {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent("/vendor")}`);
+
+  const admin = createServiceRoleClient();
+  const { data: existing } = await admin.from("vendors").select("id").eq("user_id", user.id).maybeSingle();
+  if (!existing) {
+    const { data: profile } = await admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+    await admin.from("vendors").insert({ user_id: user.id, business_name: (profile as any)?.display_name ?? "" });
+  }
+  redirect("/vendor");
+}

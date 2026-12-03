@@ -462,6 +462,19 @@ export default async function DashboardPage({
       >
         <ArtistVisibilityManager isActive={(artist as any)?.is_active !== false} />
       </CollapsibleSection>
+
+      <Link
+        href="/vendor"
+        className="mt-2 flex items-center justify-between gap-3 rounded-2xl border border-flame/30 bg-flame/5 px-5 py-4 hover:border-flame/60"
+      >
+        <span>
+          <span className="font-display text-lg">🛍️ Sell products or services</span>
+          <span className="block font-mono text-xs text-paper/60 mt-0.5">
+            Open a Fyby Vendor storefront on this same account — linked to your artist page.
+          </span>
+        </span>
+        <span className="font-mono text-xs text-flame flex-shrink-0">Open &rarr;</span>
+      </Link>
     </main>
   );
 }
