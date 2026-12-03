@@ -95,6 +95,35 @@ export type PrintfulMockupResult =
   | { ok: true; url: string }
   | { ok: false; error: string };
 
+// Printful's mockup generator needs a print-area position for the file, or it
+// rejects the task with "Position field is missing". Look up the product's
+// printfile dimensions for this variant + placement and fill the print area.
+async function printfilePosition(
+  apiKey: string,
+  productId: number,
+  variantId: number,
+  placement: string
+): Promise<{ area_width: number; area_height: number; width: number; height: number; top: number; left: number } | null> {
+  try {
+    const res = await fetch(`${PRINTFUL_API}/mockup-generator/printfiles/${productId}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      cache: "no-store",
+    });
+    const json: any = await res.json().catch(() => null);
+    if (!res.ok) return null;
+    const result = json?.result;
+    if (!result) return null;
+    const vp = (result.variant_printfiles ?? []).find((v: any) => Number(v.variant_id) === variantId);
+    const printfileId = vp?.placements?.[placement];
+    if (printfileId == null) return null;
+    const pf = (result.printfiles ?? []).find((p: any) => p.printfile_id === printfileId);
+    if (!pf?.width || !pf?.height) return null;
+    return { area_width: pf.width, area_height: pf.height, width: pf.width, height: pf.height, top: 0, left: 0 };
+  } catch {
+    return null;
+  }
+}
+
 export async function generatePrintfulMockup(input: {
   productId: number;
   variantId: number;
@@ -105,13 +134,17 @@ export async function generatePrintfulMockup(input: {
   if (!apiKey) return { ok: false, error: "PRINTFUL_API_KEY is not set" };
 
   try {
+    const position = await printfilePosition(apiKey, input.productId, input.variantId, input.placement);
+    const file: Record<string, unknown> = { placement: input.placement, image_url: input.imageUrl };
+    if (position) file.position = position;
+
     const createRes = await fetch(`${PRINTFUL_API}/mockup-generator/create-task/${input.productId}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         variant_ids: [input.variantId],
         format: "jpg",
-        files: [{ placement: input.placement, image_url: input.imageUrl }],
+        files: [file],
       }),
       cache: "no-store",
     });
