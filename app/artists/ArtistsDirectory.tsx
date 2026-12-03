@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 export type DirectoryArtist = {
   id: string;
   name: string;
+  ambassador?: boolean;
   photo: string | null;
   genre: string | null;
   genres: string[];
@@ -183,10 +184,21 @@ export default function ArtistsDirectory({ artists }: { artists: DirectoryArtist
                     <Link
                       href={`/artists/${a.id}`}
                       aria-label={a.name}
-                      className="block aspect-square rounded-full overflow-hidden shadow-xl bg-[#2B2230]"
+                      className={`block aspect-square rounded-full overflow-hidden shadow-xl bg-[#2B2230] ${
+                        a.ambassador ? "ring-2 ring-gold ring-offset-2 ring-offset-[#16121A]" : ""
+                      }`}
                     >
                       <Avatar a={a} size="lg" />
                     </Link>
+                    {a.ambassador && (
+                      <span
+                        title="Fyby Brand Ambassador"
+                        aria-label="Fyby Brand Ambassador"
+                        className="absolute left-[4%] top-[4%] w-7 h-7 rounded-full bg-ink border border-gold/60 flex items-center justify-center text-gold text-xs shadow-lg"
+                      >
+                        ★
+                      </span>
+                    )}
                   {a.sample && (
                     <button
                       type="button"
@@ -211,9 +223,18 @@ export default function ArtistsDirectory({ artists }: { artists: DirectoryArtist
                   )}
                   </div>
                   <Link href={`/artists/${a.id}`} className="block">
-                    <p className="mt-3 font-semibold text-[15px] text-paper truncate">{a.name}</p>
-                    <p className="text-[13px] text-paper/55 truncate">
-                      {a.genre ?? "Artist"} · {a.trackCount} {a.trackCount === 1 ? "song" : "songs"}
+                    <p className="mt-3 font-semibold text-[15px] text-paper truncate">
+                      {a.ambassador && <span className="text-gold" aria-hidden="true">★ </span>}
+                      {a.name}
+                    </p>
+                    <p className="text-[13px] truncate">
+                      {a.ambassador ? (
+                        <span className="text-gold">Brand Ambassador</span>
+                      ) : (
+                        <span className="text-paper/55">
+                          {a.genre ?? "Artist"} · {a.trackCount} {a.trackCount === 1 ? "song" : "songs"}
+                        </span>
+                      )}
                     </p>
                   </Link>
                 </li>

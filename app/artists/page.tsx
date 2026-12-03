@@ -16,7 +16,7 @@ export default async function ArtistsIndexPage() {
   const { data: artists, error } = await supabase
     .from("artists")
     .select(
-      "id, bio, bio_photo_url, gallery_urls, created_at, profiles ( display_name ), tracks ( id, title, preview_url, cover_url, frozen, created_at, genre )"
+      "id, bio, bio_photo_url, gallery_urls, created_at, is_brand_ambassador, profiles ( display_name ), tracks ( id, title, preview_url, cover_url, frozen, created_at, genre )"
     )
     .order("created_at", { ascending: false });
 
@@ -42,6 +42,7 @@ export default async function ArtistsIndexPage() {
     return {
       id: artist.id,
       name: (profile?.display_name ?? "Unknown artist").trim(),
+      ambassador: Boolean(artist.is_brand_ambassador),
       photo: artistCirclePhoto({ ...artist, tracks }) ?? null,
       genre: genres[0] ?? null,
       genres,
@@ -52,8 +53,13 @@ export default async function ArtistsIndexPage() {
     };
   });
 
-  // Artists with the most songs first, then those with a photo.
-  directory.sort((a, b) => b.trackCount - a.trackCount || Number(Boolean(b.photo)) - Number(Boolean(a.photo)));
+  // Brand Ambassadors first, then most songs, then those with a photo.
+  directory.sort(
+    (a, b) =>
+      Number(b.ambassador) - Number(a.ambassador) ||
+      b.trackCount - a.trackCount ||
+      Number(Boolean(b.photo)) - Number(Boolean(a.photo))
+  );
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-28">
