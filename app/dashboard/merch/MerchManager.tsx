@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -81,6 +81,34 @@ export default function MerchManager({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const missingMockups = products.filter((p) => !p.mockup_url).length;
+
+  // Auto-generate realistic previews for any products that don't have one yet,
+  // so the artist never has to find a button. Runs once per page load; if some
+  // remain (the action works in small batches) a refresh picks up the rest.
+  const autoRan = useRef(false);
+  async function runBackfill() {
+    if (backfilling) return;
+    setBackfilling(true);
+    setError(null);
+    const res = await regenerateAllMerchMockups();
+    setBackfilling(false);
+    if (res.error) {
+      setError(res.error);
+    } else {
+      setNotice(
+        `Updated ${res.updated ?? 0} preview${(res.updated ?? 0) === 1 ? "" : "s"}.${
+          res.remaining ? ` ${res.remaining} more coming…` : ""
+        }`
+      );
+      router.refresh();
+    }
+  }
+  useEffect(() => {
+    if (autoRan.current || missingMockups === 0) return;
+    autoRan.current = true;
+    void runBackfill();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missingMockups]);
 
   const activeColor = colors.includes(color) ? color : colors[0];
   const costCents = baseCostCents(productKey, activeColor);
@@ -263,29 +291,14 @@ export default function MerchManager({
           <h2 id="your-merch-heading" className="font-display text-2xl">
             Your merch
           </h2>
-          {missingMockups > 0 && (
+          {(missingMockups > 0 || backfilling) && (
             <button
               type="button"
               disabled={backfilling}
-              onClick={async () => {
-                setBackfilling(true);
-                setNotice(null);
-                setError(null);
-                const res = await regenerateAllMerchMockups();
-                setBackfilling(false);
-                if (res.error) setError(res.error);
-                else {
-                  setNotice(
-                    `Updated ${res.updated ?? 0} preview${(res.updated ?? 0) === 1 ? "" : "s"}.${
-                      res.remaining ? ` ${res.remaining} more — click again to finish.` : ""
-                    }`
-                  );
-                  router.refresh();
-                }
-              }}
+              onClick={() => void runBackfill()}
               className="font-mono text-xs px-3 py-2 rounded-full border border-gold/50 text-gold hover:bg-gold/10 disabled:opacity-50"
             >
-              {backfilling ? "Generating realistic previews…" : `✨ Generate realistic previews (${missingMockups})`}
+              {backfilling ? "✨ Generating realistic previews…" : `✨ Generate realistic previews (${missingMockups})`}
             </button>
           )}
         </div>
