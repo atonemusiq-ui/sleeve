@@ -10,6 +10,8 @@ import { livePhase } from "@/lib/phases";
 import { getLang } from "@/lib/i18n/server";
 import { I18nProvider } from "./I18nProvider";
 import AutoTranslate from "./AutoTranslate";
+import HelperWidget from "./HelperWidget";
+import { helperConfigured } from "@/lib/helper/claude";
 import { cookies, headers } from "next/headers";
 import { ADMIN_UI_COOKIE } from "@/lib/admin";
 
@@ -59,6 +61,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <SiteLogoBar features={features} showAdminLink={showAdminLink} />
             {children}
           </RadioProvider>
+          {/* Ask Fyby helper. Only shown once ANTHROPIC_API_KEY is set. */}
+          {helperConfigured() && <HelperWidget />}
         </I18nProvider>
         {/* Investor demo: click through each release phase. Admin only. */}
         {admin && <PhaseSwitcher phase={phase} livePhase={live} previewing={phase !== live} />}

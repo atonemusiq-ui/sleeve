@@ -519,3 +519,46 @@ export async function sendBookingDecisionEmail({
   `;
   return send(to, `Update on your booking: ${productTitle}`, html);
 }
+
+// Ask Fyby helper (app/api/helper/handoff/route.ts): someone tapped "Talk to
+// a person". Sends their question and the chat so far to the Fyby team.
+export const HELPER_HANDOFF_TO = "admin@getfyby.com";
+
+export async function sendHelperHandoffEmail({
+  fromEmail,
+  fromName,
+  role,
+  page,
+  note,
+  transcript,
+}: {
+  fromEmail: string;
+  fromName: string | null;
+  role: string;
+  page: string;
+  note: string;
+  transcript: { role: "user" | "assistant"; content: string }[];
+}): Promise<SendResult> {
+  const lines = transcript
+    .map(
+      (m) =>
+        `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 10px;"><strong>${
+          m.role === "user" ? "Them" : "Helper"
+        }:</strong> ${escapeHtml(m.content).replace(/\n/g, "<br>")}</p>`
+    )
+    .join("");
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #16121a;">
+      <h1 style="font-size: 20px; margin-bottom: 8px;">Someone asked the Fyby Helper for a person</h1>
+      <p style="font-size: 15px; line-height: 1.5;">
+        <strong>${escapeHtml(fromName ?? "Visitor")}</strong> (${escapeHtml(role)}) &lt;${escapeHtml(fromEmail)}&gt;<br>
+        Page: ${escapeHtml(page)}
+      </p>
+      ${note ? `<p style="font-size: 15px; line-height: 1.5; padding: 12px; background: #f4f1ea; border-radius: 8px;">${escapeHtml(note).replace(/\n/g, "<br>")}</p>` : ""}
+      <h2 style="font-size: 16px; margin: 24px 0 8px;">Chat so far</h2>
+      ${lines || '<p style="font-size: 14px; color: #555;">(no chat yet)</p>'}
+      <p style="font-size: 13px; color: #555; margin-top: 24px;">Reply to them at ${escapeHtml(fromEmail)}.</p>
+    </div>
+  `;
+  return send(HELPER_HANDOFF_TO, `Helper: ${fromName ?? fromEmail} needs a person`, html);
+}

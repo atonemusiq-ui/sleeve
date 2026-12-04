@@ -19,6 +19,9 @@ import NotificationBell from "@/app/NotificationBell";
 import type { VideoTier } from "@/lib/videoTiers";
 import { artistShareCents } from "@/lib/ads";
 import { featureOn } from "@/lib/phaseServer";
+import SetupChecklist from "./SetupChecklist";
+import { buildArtistSteps } from "@/lib/helper/setup";
+import { helperConfigured } from "@/lib/helper/claude";
 
 export default async function DashboardPage({
   searchParams,
@@ -171,6 +174,16 @@ export default async function DashboardPage({
   const hasVideo = Boolean((artist as any)?.bio_video_url);
   const newBookingsCount = bookingRequests.filter((r) => r.status === "new").length;
 
+  // "Finish setting up" checklist (SetupChecklist.tsx), the same steps the
+  // Ask Fyby helper knows about.
+  const setupSteps = buildArtistSteps({
+    bioPhotoUrl: (artist as any)?.bio_photo_url,
+    bio: artist?.bio,
+    stripeAccountId: artist?.stripe_account_id,
+    payoutsReady: stripeReady,
+    trackCount: trackCount ?? 0,
+  });
+
   return (
     <main className="max-w-5xl mx-auto px-6 py-12">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-12">
@@ -200,6 +213,8 @@ export default async function DashboardPage({
       </header>
 
       <div className="ticket-divider mb-10" />
+
+      <SetupChecklist steps={setupSteps} helperOn={helperConfigured()} />
 
       <Link
         href="/dashboard/library"
@@ -250,6 +265,7 @@ export default async function DashboardPage({
                       <span className="font-mono text-xs text-gold flex-shrink-0">Manage &rarr;</span>
             </Link>
       <CollapsibleSection
+        id="payouts"
         title="Payouts"
         defaultOpen={!stripeReady || owedCents > 0}
         badge={
