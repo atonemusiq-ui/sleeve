@@ -1,15 +1,25 @@
 // The Ask Fyby helper's brain: builds the instructions for Claude and calls
 // the Anthropic Messages API. Plain fetch, no SDK (same reason as
 // lib/email.ts: no new package needed).
+//
+// Two ways to reach Claude:
+//   1. Vercel AI Gateway (the default on Vercel). Signs in with the
+//      project's own Vercel OIDC token, so there's no API key to create or
+//      store. Billed to the Vercel team's AI Gateway credits.
+//   2. Anthropic directly, if ANTHROPIC_API_KEY is set.
+import { headers } from "next/headers";
 import { buildGuide } from "@/lib/helper/guide";
 import { HELPER_ACTIONS, isHelperAction, type HelperContext } from "@/lib/helper/setup";
 import type { Feature } from "@/lib/phases";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+const GATEWAY_URL = "https://ai-gateway.vercel.sh/v1/messages";
 
 // Fast and inexpensive for short help answers. Set HELPER_MODEL in Vercel to
-// switch models without a code change.
-const DEFAULT_MODEL = "claude-haiku-5-5";
+// switch models without a code change (gateway ids look like
+// "anthropic/claude-haiku-5.5", direct Anthropic ids like "claude-haiku-5-5").
+const DEFAULT_GATEWAY_MODEL = "anthropic/claude-haiku-5.5";
+const DEFAULT_DIRECT_MODEL = "claude-haiku-5-5";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type HelperAction = { key: string; href: string; label: string };
@@ -17,8 +27,31 @@ export type HelperAction = { key: string; href: string; label: string };
 export const MAX_MESSAGE_CHARS = 1500;
 export const MAX_HISTORY = 12;
 
+// On by default on Vercel (VERCEL=1 at runtime) or with an Anthropic key.
+// Set HELPER_ENABLED=false in Vercel to switch the helper off everywhere.
 export function helperConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  if (process.env.HELPER_ENABLED === "false") return false;
+  return Boolean(process.env.ANTHROPIC_API_KEY) || process.env.VERCEL === "1";
+}
+
+function endpoint(): { url: string; headers: Record<string, string>; model: string } {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (key) {
+    return {
+      url: ANTHROPIC_URL,
+      headers: { "x-api-key": key },
+      model: process.env.HELPER_MODEL || DEFAULT_DIRECT_MODEL,
+    };
+  }
+  // Vercel hands each function call its OIDC token in this header; the env
+  // var covers local runs after `vercel env pull`.
+  const token = headers().get("x-vercel-oidc-token") ?? process.env.VERCEL_OIDC_TOKEN;
+  if (!token) throw new Error("No AI Gateway token: not running on Vercel and ANTHROPIC_API_KEY isn't set");
+  return {
+    url: GATEWAY_URL,
+    headers: { Authorization: `Bearer ${token}` },
+    model: process.env.HELPER_MODEL || DEFAULT_GATEWAY_MODEL,
+  };
 }
 
 function describeUser(ctx: HelperContext, page: string): string {
@@ -84,15 +117,16 @@ export async function askClaude(opts: {
   lang: string;
   messages: ChatMessage[];
 }): Promise<string> {
-  const res = await fetch(ANTHROPIC_URL, {
+  const target = endpoint();
+  const res = await fetch(target.url, {
     method: "POST",
     headers: {
-      "x-api-key": process.env.ANTHROPIC_API_KEY as string,
+      ...target.headers,
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.HELPER_MODEL || DEFAULT_MODEL,
+      model: target.model,
       max_tokens: 500,
       system: systemPrompt(opts.ctx, opts.features, opts.page, opts.lang),
       messages: opts.messages,
@@ -101,7 +135,7 @@ export async function askClaude(opts: {
 
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`Anthropic API responded ${res.status}: ${body.slice(0, 300)}`);
+    throw new Error(`Claude (${target.url}) responded ${res.status}: ${body.slice(0, 300)}`);
   }
   const data: any = await res.json();
   const text = (data?.content ?? [])

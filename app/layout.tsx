@@ -61,7 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <SiteLogoBar features={features} showAdminLink={showAdminLink} />
             {children}
           </RadioProvider>
-          {/* Ask Fyby helper. Only shown once ANTHROPIC_API_KEY is set. */}
+          {/* Ask Fyby helper (lib/helper/claude.ts says when it is on). */}
           {helperConfigured() && <HelperWidget />}
         </I18nProvider>
         {/* Investor demo: click through each release phase. Admin only. */}
