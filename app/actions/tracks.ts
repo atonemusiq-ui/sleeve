@@ -8,6 +8,7 @@ import { isValidGenre, isValidSubgenre, MAX_CUSTOM_TAG_LENGTH } from "@/lib/genr
 import { isAiDisclosureLevel, type AiDisclosureLevel } from "@/lib/aiDisclosure";
 import { isValidMood, RADIO_EXCLUDED_GENRES } from "@/lib/radio";
 import { REMOVED_BY_ARTIST, isRemovedByArtist } from "@/lib/trackRemoval";
+import { findDuplicateTrack } from "@/lib/fingerprint/check-duplicate";
 
 export type TrackActionResult = { error?: string };
 
@@ -26,6 +27,16 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
   const subgenre = (formData.get("subgenre") as string) || null;
   const customTag = (formData.get("customTag") as string)?.trim() || null;
   const aiDisclosure = formData.get("aiDisclosure") as string;
+  // Only sent when the form has the checkbox (older clients omit it, so
+  // leave the column alone rather than clearing it).
+  const explicitRaw = formData.get("explicit");
+  const explicit = explicitRaw === null ? undefined : explicitRaw === "true";
+  // Replacement audio: the browser has already uploaded the new file to the
+  // private track-audio bucket (and a new preview clip), same as UploadForm.
+  const newAudioPath = (formData.get("audioPath") as string) || null;
+  const newPreviewUrl = (formData.get("previewUrl") as string) || null;
+  const newFingerprint = (formData.get("fingerprint") as string) || "";
+  const newFingerprintDuration = Number(formData.get("fingerprintDuration")) || 0;
 
   if (!title) return { error: "Title is required." };
   if (isNaN(priceCents) || !isAllowedTrackPrice(priceCents)) {
@@ -74,6 +85,7 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
     subgenre: string | null;
     custom_tag: string | null;
     ai_disclosure: AiDisclosureLevel;
+    explicit?: boolean;
   } = {
     title,
     price_cents: priceCents,
@@ -83,11 +95,73 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
     ai_disclosure: aiDisclosure,
   };
   if (coverUrl) updatePayload.cover_url = coverUrl;
+  if (explicit !== undefined) updatePayload.explicit = explicit;
+
+  // Replacing the song file. audio_path/fingerprint columns are hidden from
+  // the browser roles (supabase/security_hide_track_columns.sql), so this
+  // part reads and writes with the service-role client, after the ownership
+  // check above.
+  let oldAudioPath: string | null = null;
+  let oldPreviewUrl: string | null = null;
+  let audioPayload: Record<string, unknown> | null = null;
+  if (newAudioPath) {
+    // Storage RLS already limits uploads to the artist's own folder; this
+    // stops a hand-made request pointing the track at someone else's file.
+    if (!newAudioPath.startsWith(`${artist.id}/`) || newAudioPath.includes("..")) {
+      return { error: "That audio file isn't in your account's folder." };
+    }
+    const admin = createServiceRoleClient();
+    if (newFingerprint) {
+      const match = await findDuplicateTrack(admin, newFingerprint, trackId);
+      if (match) {
+        await admin.storage.from("track-audio").remove([newAudioPath]);
+        return {
+          error:
+            "That audio matches another song already on Fyby, so it can't replace this one. If you think that's a mistake, email support@getfyby.com.",
+        };
+      }
+    }
+    const { data: current } = await admin
+      .from("tracks")
+      .select("audio_path, preview_url")
+      .eq("id", trackId)
+      .maybeSingle();
+    oldAudioPath = current?.audio_path ?? null;
+    oldPreviewUrl = current?.preview_url ?? null;
+    audioPayload = {
+      audio_path: newAudioPath,
+      audio_fingerprint: newFingerprint || null,
+      fingerprint_duration: newFingerprint ? Math.round(newFingerprintDuration) : null,
+      // A preview of the old song would be wrong, so clear it if the new
+      // clip couldn't be made.
+      preview_url: newPreviewUrl,
+    };
+  }
 
   const { error } = await supabase.from("tracks").update(updatePayload).eq("id", trackId);
   if (error) return { error: `Saving changes failed: ${error.message}` };
 
+  if (audioPayload) {
+    const admin = createServiceRoleClient();
+    const { error: audioError } = await admin.from("tracks").update(audioPayload).eq("id", trackId);
+    if (audioError) return { error: `Replacing the song file failed: ${audioError.message}` };
+
+    // Best-effort cleanup of the old files; the track already points at the
+    // new ones, so a leftover file isn't worth failing the save over.
+    const oldPreviewPath = publicPathIn("track-previews", oldPreviewUrl);
+    await Promise.all([
+      oldAudioPath && oldAudioPath !== newAudioPath
+        ? admin.storage.from("track-audio").remove([oldAudioPath])
+        : null,
+      oldPreviewPath && oldPreviewUrl !== newPreviewUrl
+        ? admin.storage.from("track-previews").remove([oldPreviewPath])
+        : null,
+    ]);
+  }
+
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/catalog");
+  revalidatePath(`/artists/${artist.id}`);
   revalidatePath("/");
   return {};
 }

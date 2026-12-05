@@ -1,5 +1,10 @@
 "use client";
-import { safeFileName } from "@/lib/uploadFile";
+import { safeFileName, AUDIO_ACCEPT, isAudioFile, uploadWithProgress } from "@/lib/uploadFile";
+import { generatePreviewClip } from "@/lib/generatePreviewClip";
+import { generateAudioFingerprint } from "@/lib/fingerprint/generateFingerprint";
+
+// Same limit as UploadForm.tsx (see the comment there).
+const MAX_AUDIO_MB = Number(process.env.NEXT_PUBLIC_MAX_AUDIO_MB) || 50;
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -132,6 +137,10 @@ function TrackRow({
   const [customTag, setCustomTag] = useState(track.custom_tag ?? "");
   const [aiDisclosure, setAiDisclosure] = useState(track.ai_disclosure);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [explicit, setExplicit] = useState(Boolean(track.explicit));
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [saveStep, setSaveStep] = useState<string | null>(null);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEmbed, setShowEmbed] = useState(false);
@@ -199,9 +208,64 @@ function TrackRow({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (audioFile) {
+      if (!isAudioFile(audioFile)) {
+        setError(`"${audioFile.name}" isn't an audio file. Choose a WAV, MP3, M4A, AIFF or FLAC.`);
+        return;
+      }
+      if (audioFile.size > MAX_AUDIO_MB * 1024 * 1024) {
+        setError(
+          `This file is ${(audioFile.size / (1024 * 1024)).toFixed(1)} MB. The limit is ${MAX_AUDIO_MB} MB. For a WAV, export it at 44.1 kHz / 16-bit, or upload a high-quality MP3 (320 kbps).`
+        );
+        return;
+      }
+    }
+
     setBusy(true);
 
     try {
+      const supabase = createClient();
+
+      // Replacement song file: same steps as a new upload (UploadForm.tsx):
+      // fingerprint for the duplicate check, upload to the private bucket,
+      // then a fresh preview clip. updateTrack() swaps it in.
+      let audioPath: string | null = null;
+      let previewUrl: string | null = null;
+      let fingerprint = "";
+      let fingerprintDuration = 0;
+      if (audioFile) {
+        setSaveStep("Checking your song");
+        try {
+          const result = await generateAudioFingerprint(audioFile);
+          fingerprint = result.fingerprint;
+          fingerprintDuration = result.durationSeconds;
+        } catch (fingerprintErr) {
+          console.error("Fingerprint generation failed:", fingerprintErr);
+        }
+
+        audioPath = `${artistId}/${Date.now()}-${safeFileName(audioFile.name, "track")}`;
+        setSaveStep("Uploading your song");
+        setUploadPercent(0);
+        await uploadWithProgress(supabase, "track-audio", audioPath, audioFile, setUploadPercent);
+
+        setSaveStep("Making the preview clip");
+        try {
+          const previewBlob = await generatePreviewClip(audioFile);
+          const previewPath = `${artistId}/${Date.now()}-preview.wav`;
+          const { error: previewError } = await supabase.storage
+            .from("track-previews")
+            .upload(previewPath, previewBlob);
+          if (previewError) {
+            console.error("Preview upload failed:", previewError.message);
+          } else {
+            previewUrl = supabase.storage.from("track-previews").getPublicUrl(previewPath).data.publicUrl;
+          }
+        } catch (previewErr) {
+          console.error("Preview clip generation failed:", previewErr);
+        }
+      }
+
       // Cover upload stays a direct client->storage call (server actions
       // don't take File objects well) — everything else (including the
       // actual price/title write) goes through updateTrack() now, which
@@ -209,7 +273,7 @@ function TrackRow({
       // trusting whatever this form sends. See app/actions/tracks.ts.
       let coverUrl: string | null = null;
       if (coverFile) {
-        const supabase = createClient();
+        setSaveStep("Uploading cover art");
         const coverPath = `${artistId}/${Date.now()}-${safeFileName(coverFile.name)}`;
         const { error: coverError } = await supabase.storage
           .from("track-covers")
@@ -226,18 +290,30 @@ function TrackRow({
       formData.set("subgenre", subgenre);
       formData.set("customTag", customTag);
       formData.set("aiDisclosure", aiDisclosure);
+      formData.set("explicit", explicit ? "true" : "false");
       if (coverUrl) formData.set("coverUrl", coverUrl);
+      if (audioPath) {
+        formData.set("audioPath", audioPath);
+        if (previewUrl) formData.set("previewUrl", previewUrl);
+        if (fingerprint) {
+          formData.set("fingerprint", fingerprint);
+          formData.set("fingerprintDuration", String(fingerprintDuration));
+        }
+      }
 
+      setSaveStep("Saving");
       const result = await updateTrack(formData);
       if (result.error) throw new Error(result.error);
 
       setEditing(false);
       setCoverFile(null);
+      setAudioFile(null);
       router.refresh();
     } catch (err: any) {
       setError(err.message ?? "Something went wrong.");
     } finally {
       setBusy(false);
+      setSaveStep(null);
     }
   }
 
@@ -354,6 +430,43 @@ function TrackRow({
           />
         </div>
 
+        <div>
+          <label className="block font-mono text-xs text-paper/60 mb-1">
+            Replace song file (optional)
+          </label>
+          <input
+            type="file"
+            accept={AUDIO_ACCEPT}
+            onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)}
+            className="w-full text-paper font-mono text-sm"
+          />
+          <p className="font-mono text-xs text-paper/50 mt-1.5">
+            Upload a fixed or remastered version. It replaces the current audio and preview
+            everywhere, including for fans who already bought it. Title, price, sales and
+            contributors stay the same.
+          </p>
+        </div>
+
+        <label className="flex items-start gap-2 font-mono text-xs text-paper/70 border border-paper/15 rounded-lg px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={explicit}
+            onChange={(e) => setExplicit(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            This track contains explicit or vulgar language. Checking this shows an{" "}
+            <span className="text-rust">Explicit</span> label on the storefront and your artist page.
+          </span>
+        </label>
+
+        {busy && saveStep && (
+          <p className="font-mono text-xs text-gold">
+            {saveStep}
+            {saveStep === "Uploading your song" ? ` — ${uploadPercent}%` : "…"}
+          </p>
+        )}
+
         <div className="flex gap-3">
           <button
             type="submit"
@@ -374,6 +487,8 @@ function TrackRow({
               setCustomTag(track.custom_tag ?? "");
               setAiDisclosure(track.ai_disclosure);
               setCoverFile(null);
+              setAudioFile(null);
+              setExplicit(Boolean(track.explicit));
             }}
             disabled={busy}
             className="font-mono text-xs px-3 py-1.5 rounded border border-paper/20 hover:bg-paper/10"
