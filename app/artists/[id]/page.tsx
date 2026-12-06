@@ -15,6 +15,7 @@ import SuperFanSection from "@/app/SuperFanSection";
 import LyricsCreditsDialog from "@/app/LyricsCreditsDialog";
 import MailingListForm from "./MailingListForm";
 import BuyTrackForm from "./BuyTrackForm";
+import BuyAlbumForm from "./BuyAlbumForm";
 import CompactPlayButton from "./CompactPlayButton";
 import MiniPlayer from "./MiniPlayer";
 import { PlayPreviewsButton, ShareArtistButton } from "./ArtistHeroActions";
@@ -195,6 +196,51 @@ export default async function ArtistPage({
   const blockedTrackIds = await tracksNeedingCoverCredit(
     (tracks ?? []).map((t) => ({ id: t.id, genre: t.genre }))
   );
+
+  // Albums (app/dashboard/AlbumUploadForm.tsx / AlbumManager.tsx): shown as
+  // cards above the songs with a Buy album button, and linked from every
+  // song that's on one. Album rows are publicly readable (supabase/schema.sql).
+  // An album is only offered for sale when every one of its songs is still
+  // up (not frozen) and none is a cover still waiting on a credit -- the
+  // same rules startAlbumCheckout enforces.
+  type ArtistAlbum = {
+    id: string;
+    title: string;
+    price_cents: number;
+    cover_url: string | null;
+    tracks: { id: string; title: string; price_cents: number }[];
+    buyable: boolean;
+  };
+  const { data: albumRows } = await supabase
+    .from("albums")
+    .select("id, title, price_cents, cover_url, created_at, album_tracks ( track_id, track_order )")
+    .eq("artist_id", artist.id)
+    .order("created_at", { ascending: false });
+  const visibleTrackById = new Map((tracks ?? []).map((tr) => [tr.id, tr]));
+  const albums: ArtistAlbum[] = (albumRows ?? [])
+    .map((a: any) => {
+      const links = [...(a.album_tracks ?? [])].sort((x: any, y: any) => x.track_order - y.track_order);
+      const albumTracks = links
+        .map((l: any) => visibleTrackById.get(l.track_id))
+        .filter(Boolean)
+        .map((tr: any) => ({ id: tr.id, title: tr.title, price_cents: tr.price_cents }));
+      const allUp = albumTracks.length > 0 && albumTracks.length === links.length;
+      const noneBlocked = albumTracks.every((tr) => !blockedTrackIds.has(tr.id));
+      return {
+        id: a.id,
+        title: a.title,
+        price_cents: a.price_cents,
+        cover_url: a.cover_url ?? (albumTracks[0] ? (visibleTrackById.get(albumTracks[0].id) as any)?.cover_url : null),
+        tracks: albumTracks,
+        buyable: Boolean((artist as any).is_active) && allUp && noneBlocked,
+      };
+    })
+    .filter((a) => a.tracks.length > 0);
+  // A song can technically sit on more than one album; link it to the newest.
+  const albumByTrackId = new Map<string, ArtistAlbum>();
+  for (const album of albums) {
+    for (const tr of album.tracks) if (!albumByTrackId.has(tr.id)) albumByTrackId.set(tr.id, album);
+  }
 
   // What SuperFanSection builds its share link from. Deliberately the
   // shape-checked value rather than the raw `?ref=` query param, so a junk
@@ -448,6 +494,63 @@ export default async function ArtistPage({
       <div className="mt-8 flex flex-wrap gap-10">
         {/* ---------- Left column: songs, photos, video, merch ---------- */}
         <section className="flex-[999_1_560px] min-w-0">
+          {albums.length > 0 && (
+            <div className="mb-10">
+              <h2 className="m-0 mb-3.5 font-display font-semibold text-[26px]">
+                {albums.length === 1 ? "Album" : "Albums"}
+              </h2>
+              <div className="flex flex-col gap-4">
+                {albums.map((album) => {
+                  const separately = album.tracks.reduce((sum, tr) => sum + tr.price_cents, 0);
+                  const savings = separately - album.price_cents;
+                  return (
+                    <div
+                      key={album.id}
+                      id={`album-${album.id}`}
+                      className="scroll-mt-24 rounded-[14px] border border-paper/[0.12] bg-paper/[0.03] p-4 flex flex-col sm:flex-row gap-4"
+                    >
+                      <div className="w-full sm:w-36 aspect-square sm:h-36 flex-shrink-0 rounded-lg bg-[#2B2230] overflow-hidden">
+                        {album.cover_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={album.cover_url} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">♪</div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 flex flex-col">
+                        <p className="font-mono text-[11px] uppercase text-paper/50">
+                          Album · {album.tracks.length} song{album.tracks.length === 1 ? "" : "s"}
+                        </p>
+                        <h3 className="font-display text-xl font-semibold mt-0.5">{album.title}</h3>
+                        <ol className="mt-2 font-mono text-xs text-paper/70 flex flex-col gap-0.5">
+                          {album.tracks.map((tr, i) => (
+                            <li key={tr.id} className="truncate">
+                              <span className="text-paper/40">{i + 1}.</span> {tr.title}
+                            </li>
+                          ))}
+                        </ol>
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                          {album.buyable ? (
+                            <BuyAlbumForm albumId={album.id} priceCents={album.price_cents} isLoggedIn={Boolean(user)} />
+                          ) : !(artist as any).is_active ? (
+                            <span className="font-mono text-[11px] text-rust">{t("artist.buyingOff")}</span>
+                          ) : (
+                            <span className="font-mono text-[11px] text-rust">{t("store.albumPending")}</span>
+                          )}
+                          {album.buyable && savings > 0 && (
+                            <span className="font-mono text-[11px] text-forest">
+                              Save ${(savings / 100).toFixed(2)} vs. buying each song
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-baseline justify-between mb-2.5">
             <h2 className="m-0 font-display font-semibold text-[26px]">Songs</h2>
             {hasTracks && (
@@ -559,6 +662,26 @@ export default async function ArtistPage({
                           {t("artist.vinyl")}
                         </a>
                       )}
+                      {(() => {
+                        const album = albumByTrackId.get(track.id);
+                        if (!album || !album.buyable) return null;
+                        return (
+                          <span className="font-mono text-[11px] text-paper/50">
+                            Also on{" "}
+                            <a href={`#album-${album.id}`} className="text-paper/80 hover:text-gold">
+                              {album.title}
+                            </a>{" "}
+                            ·{" "}
+                            <BuyAlbumForm
+                              albumId={album.id}
+                              priceCents={album.price_cents}
+                              isLoggedIn={Boolean(user)}
+                              compact
+                              label={`buy the full album for $${(album.price_cents / 100).toFixed(2)}`}
+                            />
+                          </span>
+                        );
+                      })()}
                       {isOwner && <RemoveTrackButton trackId={track.id} title={track.title} compact />}
                     </div>
                   </div>
