@@ -19,6 +19,7 @@ import NotificationBell from "@/app/NotificationBell";
 import type { VideoTier } from "@/lib/videoTiers";
 import { artistShareCents } from "@/lib/ads";
 import { featureOn } from "@/lib/phaseServer";
+import { labelsForUser } from "@/lib/labels";
 
 export default async function DashboardPage({
   searchParams,
@@ -167,6 +168,9 @@ export default async function DashboardPage({
 
   // Small status hints shown in each collapsed section's header, and used to
   // decide what should greet the artist already open vs. tucked away.
+  // Fyby Label Accounts: labels this user runs get a link in the header.
+  const myLabels = await labelsForUser(user.id);
+
   const galleryUrls: string[] = (artist as any)?.gallery_urls ?? [];
   const hasVideo = Boolean((artist as any)?.bio_video_url);
   const newBookingsCount = bookingRequests.filter((r) => r.status === "new").length;
@@ -180,6 +184,11 @@ export default async function DashboardPage({
         </div>
         <div className="flex flex-wrap items-center gap-4 font-mono text-sm">
           <NotificationBell notifications={notificationRows ?? []} />
+          {myLabels.length > 0 && (
+            <Link href="/dashboard/label" className="text-gold hover:opacity-80" title="Fyby Label">
+              🏷️ {myLabels.length === 1 ? myLabels[0].name : "My labels"}
+            </Link>
+          )}
           {featureOn("connect") && (
             <Link href="/connect/me" className="hover:text-gold" title="Fyby Connect">
               🤝 Connect
