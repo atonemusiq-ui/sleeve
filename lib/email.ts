@@ -26,7 +26,12 @@ const RESEND_API_URL = "https://api.resend.com/emails";
 // sending domain (DKIM/SPF/DMARC configured in Resend + Porkbun DNS).
 const FROM_ADDRESS = "Fyby <gifts@getfyby.com>";
 
-async function send(to: string, subject: string, html: string): Promise<SendResult> {
+// Optional extras: a different from/reply-to (welcome emails come from
+// hello@ rather than gifts@), and scheduledAt (ISO time) to have Resend hold
+// the email and deliver it later.
+type SendOptions = { from?: string; replyTo?: string; scheduledAt?: string };
+
+async function send(to: string, subject: string, html: string, options: SendOptions = {}): Promise<SendResult> {
   const apiKey = process.env.RESEND_API_KEY;
 
   if (!apiKey) {
@@ -44,7 +49,14 @@ async function send(to: string, subject: string, html: string): Promise<SendResu
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from: FROM_ADDRESS, to, subject, html }),
+      body: JSON.stringify({
+        from: options.from ?? FROM_ADDRESS,
+        to,
+        subject,
+        html,
+        ...(options.replyTo ? { reply_to: options.replyTo } : {}),
+        ...(options.scheduledAt ? { scheduled_at: options.scheduledAt } : {}),
+      }),
     });
 
     if (!res.ok) {
@@ -524,4 +536,219 @@ export async function sendBookingDecisionEmail({
     </div>
   `;
   return send(to, `Update on your booking: ${productTitle}`, html);
+}
+
+// ---------------------------------------------------------------------------
+// Welcome emails (lib/welcomeEmails.ts decides when they go out).
+//
+// 1. sendWelcomeEmail -- a thank-you, right after sign-up, to every role.
+// 2. sendArtistSetupGuideEmail -- artists only, scheduled a little later:
+//    a walk through every section of the Artist Studio, in the order that
+//    gets them paid soonest.
+// ---------------------------------------------------------------------------
+
+const WELCOME_FROM = "A-Tone at Fyby <hello@getfyby.com>";
+const WELCOME_REPLY_TO = "admin@getfyby.com";
+
+const BUTTON_STYLE =
+  "display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;";
+const P_STYLE = "font-size: 15px; line-height: 1.55; margin: 0 0 14px;";
+
+function emailShell(inner: string): string {
+  return `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #16121a;">
+      ${inner}
+      <p style="font-size: 13px; color: #555; margin-top: 28px;">
+        Questions? Just reply to this email -- it comes straight to me.<br />
+        For You. By You.<br />
+        -- A-Tone, founder of Fyby
+      </p>
+    </div>
+  `;
+}
+
+export async function sendWelcomeEmail({
+  to,
+  name,
+  role,
+  siteUrl,
+}: {
+  to: string;
+  name: string;
+  role: "artist" | "fan" | "vendor";
+  siteUrl: string;
+}): Promise<SendResult> {
+  const hi = name ? `Hi ${escapeHtml(name)},` : "Hi,";
+  let body: string;
+  let cta: { label: string; href: string };
+
+  if (role === "artist") {
+    body = `
+      <p style="${P_STYLE}">${hi}</p>
+      <p style="${P_STYLE}">
+        Thank you for joining Fyby. It means a lot. I built Fyby so artists can sell music
+        straight to their fans and keep 85-95% of every sale, with producers and writers paid
+        their splits automatically.
+      </p>
+      <p style="${P_STYLE}">
+        You're in early. The first 100 artists get <strong>Founding Artist pricing</strong>,
+        locked in for as long as you stay.
+      </p>
+      <p style="${P_STYLE}">
+        Three things get you selling today:
+      </p>
+      <ol style="${P_STYLE} padding-left: 20px;">
+        <li style="margin-bottom: 6px;"><strong>Connect your bank</strong> under Payouts, so sales reach you.</li>
+        <li style="margin-bottom: 6px;"><strong>Add your photo and bio</strong>, so fans know it's you.</li>
+        <li><strong>Release your first song</strong> in Your Music Library.</li>
+      </ol>
+      <p style="${P_STYLE}">
+        I'll send you a full step-by-step guide to every part of your Artist Studio shortly.
+      </p>
+    `;
+    cta = { label: "Open your Artist Studio", href: `${siteUrl}/dashboard` };
+  } else if (role === "vendor") {
+    body = `
+      <p style="${P_STYLE}">${hi}</p>
+      <p style="${P_STYLE}">
+        Thank you for joining Fyby as a vendor. Your storefront puts your products and services
+        in front of the artists and fans who use Fyby every day.
+      </p>
+      <p style="${P_STYLE}">
+        Start by finishing your storefront profile and connecting payouts so orders reach you.
+      </p>
+    `;
+    cta = { label: "Open your vendor storefront", href: `${siteUrl}/vendor` };
+  } else {
+    body = `
+      <p style="${P_STYLE}">${hi}</p>
+      <p style="${P_STYLE}">
+        Thank you for joining Fyby. When you buy a song here, the money goes straight to the
+        artist -- they keep 85-95% of every sale. That's the whole point.
+      </p>
+      <p style="${P_STYLE}">A few things to try:</p>
+      <ul style="${P_STYLE} padding-left: 20px;">
+        <li style="margin-bottom: 6px;">Browse the storefront and listen to free previews.</li>
+        <li style="margin-bottom: 6px;">Buy a song and it's yours to keep in your library.</li>
+        <li style="margin-bottom: 6px;">Follow artists and join their mailing lists to hear about new releases first.</li>
+        <li>Send a song as a gift to a friend.</li>
+      </ul>
+    `;
+    cta = { label: "Find music on Fyby", href: `${siteUrl}/` };
+  }
+
+  const html = emailShell(`
+    <h1 style="font-size: 22px; margin: 0 0 16px;">Welcome to Fyby 🎤</h1>
+    ${body}
+    <p style="margin: 24px 0;"><a href="${cta.href}" style="${BUTTON_STYLE}">${cta.label}</a></p>
+  `);
+
+  return send(to, "Thank you for joining Fyby", html, { from: WELCOME_FROM, replyTo: WELCOME_REPLY_TO });
+}
+
+export async function sendArtistSetupGuideEmail({
+  to,
+  name,
+  siteUrl,
+  scheduledAt,
+}: {
+  to: string;
+  name: string;
+  siteUrl: string;
+  scheduledAt?: string;
+}): Promise<SendResult> {
+  const studio = `${siteUrl}/dashboard`;
+  const library = `${siteUrl}/dashboard/library`;
+  const catalog = `${siteUrl}/dashboard/catalog`;
+  const plans = `${siteUrl}/dashboard/subscription`;
+
+  const step = (n: number, title: string, text: string, link?: { label: string; href: string }) => `
+    <div style="border-left: 3px solid #C9A227; padding: 2px 0 2px 14px; margin: 0 0 20px;">
+      <p style="font-size: 16px; font-weight: 700; margin: 0 0 6px;">${n}. ${title}</p>
+      <p style="font-size: 14px; line-height: 1.55; margin: 0;">${text}</p>
+      ${link ? `<p style="font-size: 14px; margin: 6px 0 0;"><a href="${link.href}" style="color: #8a6d12; font-weight: 600;">${link.label} &rarr;</a></p>` : ""}
+    </div>
+  `;
+
+  const html = emailShell(`
+    <h1 style="font-size: 22px; margin: 0 0 16px;">How to fully set up your Fyby page</h1>
+    <p style="${P_STYLE}">${name ? `Hi ${escapeHtml(name)},` : "Hi,"}</p>
+    <p style="${P_STYLE}">
+      Here's every part of your Artist Studio, in the order that gets you paid fastest.
+      Everything below is in your Studio at <a href="${studio}" style="color: #8a6d12;">getfyby.com/dashboard</a>.
+      Most sections fold open when you tap their title.
+    </p>
+
+    ${step(
+      1,
+      "Payouts: connect your bank first",
+      "Tap <strong>Payouts</strong>, then <strong>Connect bank account</strong>. Stripe walks you through it in a few minutes. Until this is done, money from your sales waits for you instead of landing in your account. When the badge says <strong>Connected</strong>, you're set. This section also shows your earnings for the year.",
+      { label: "Connect payouts", href: studio }
+    )}
+    ${step(
+      2,
+      "Name, profile photo &amp; bio",
+      "This is the first thing fans see on your artist page. Add a clear photo and a few lines about who you are and what your music sounds like. You can change your artist name here too."
+    )}
+    ${step(
+      3,
+      "Your Music Library: release your first song",
+      "Open <strong>Your Music Library</strong> and upload a song (WAV, MP3, M4A, AIFF or FLAC, up to 50 MB). Add cover art, pick a price ($3, $4 or $5), choose a genre, and mark it Explicit if needed. Fyby makes a free 15-second preview automatically so fans can listen before they buy. You can also group songs into albums here.",
+      { label: "Release a song", href: library }
+    )}
+    ${step(
+      4,
+      "Splits: add your producers and writers",
+      "In your <strong>catalog</strong>, open a song and add everyone who worked on it with their percentage. Fyby pays each person their share automatically on every sale. Nobody has to chase anybody. In the same place you can turn on <strong>beat &amp; sync licensing</strong> so creators can pay to use your song in their videos and projects, and make a <strong>share snippet</strong>: a preview link and a 15-second video for social media.",
+      { label: "Open your catalog", href: catalog }
+    )}
+    ${step(
+      5,
+      "Links, tour dates &amp; mailing list",
+      "Add links to your other pages, list your upcoming shows, and turn on your mailing list. Fans who sign up get an email from Fyby every time you release something new. The badge shows how many fans have signed up."
+    )}
+    ${step(
+      6,
+      "Share on social media",
+      "Download your mic-branded graphic with a QR code that goes straight to your Fyby page. It's made for apps that don't let you put a clickable link in a caption. Post it everywhere your fans are."
+    )}
+    ${step(
+      7,
+      "Photo gallery",
+      "Add up to 4 more photos to your artist page: live shots, studio sessions, behind the scenes."
+    )}
+    ${step(
+      8,
+      "Music video",
+      "Add a music video to your artist page. It's an optional paid add-on, since video costs more to host. Pick the tier that fits."
+    )}
+    ${step(
+      9,
+      "Booking &amp; collaboration requests",
+      "Fans, promoters and other artists can send you booking and collab requests from your page. They show up here, and you'll get a notification when a new one comes in."
+    )}
+    ${step(
+      10,
+      "Subscription: keep more of every sale",
+      "Every artist starts on Free (Fyby keeps 15%). The Artist plan drops that to 10% and Pro drops it to 5%. As one of the first 100 artists, you get <strong>Founding Artist pricing</strong>: Artist for $4.99/month instead of $10, and Pro for $7.99/month instead of $25, locked in. And on <strong>Fyby Day</strong>, the first Friday of every month, every plan pays 0% commission.",
+      { label: "See plans", href: plans }
+    )}
+    ${step(
+      11,
+      "Page visibility",
+      "Your page is live by default. If you ever need to take it down for a while, you can hide it here and bring it back any time."
+    )}
+
+    <p style="${P_STYLE}">
+      <strong>The quickest win:</strong> once your song is up, share your Fyby link and
+      ask your biggest supporters to be your first sale. Every sale goes straight to you.
+    </p>
+    <p style="margin: 24px 0;"><a href="${studio}" style="${BUTTON_STYLE}">Finish setting up</a></p>
+  `);
+
+  return send(to, "Your step-by-step guide to setting up Fyby", html, {
+    from: WELCOME_FROM,
+    replyTo: WELCOME_REPLY_TO,
+    scheduledAt,
+  });
 }
