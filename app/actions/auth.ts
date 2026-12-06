@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { SOURCE_COOKIE, parseSignupSource } from "@/lib/signupSource";
 import { siteOrigin } from "@/lib/siteUrl";
 import { TOO_MANY_ATTEMPTS, emailKey, ipLimit, loginLimits, withinLimits } from "@/lib/security/rateLimit";
+import { sendWelcomeEmailsOnce } from "@/lib/welcomeEmails";
 
 export async function signup(formData: FormData) {
   const email = formData.get("email") as string;
@@ -64,6 +65,7 @@ export async function signup(formData: FormData) {
     }
 
     await claimPastPurchases(created.user.id, email);
+    await sendWelcomeEmailsOnce(created.user.id, siteOrigin());
 
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
     if (!signInError) {
@@ -215,6 +217,8 @@ export async function verifyEmailCode(formData: FormData) {
     );
   }
 
+  if (data.user?.id) await sendWelcomeEmailsOnce(data.user.id, siteOrigin());
+
   const role = data.user?.user_metadata?.role;
   const fallback = role === "artist" ? "/dashboard" : role === "vendor" ? "/vendor" : "/";
   redirect(next && next.startsWith("/") ? next : fallback);
@@ -278,6 +282,10 @@ export async function login(formData: FormData) {
     const nextParam = next ? `&next=${encodeURIComponent(next)}` : "";
     return redirect(`/login?error=${encodeURIComponent(error.message)}${nextParam}`);
   }
+
+  // Catches new accounts confirmed by tapping the email link instead of
+  // typing the code (no-op for anyone already welcomed or older than a week).
+  if (signedIn?.user?.id) await sendWelcomeEmailsOnce(signedIn.user.id, siteOrigin());
 
   // Vendors have their own portal; everyone else lands where they always did.
   const home = signedIn?.user?.user_metadata?.role === "vendor" ? "/vendor" : "/dashboard";
