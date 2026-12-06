@@ -19,6 +19,7 @@ import { AI_DISCLOSURE_LEVELS, aiDisclosureBadge, type AiDisclosureLevel } from 
 import { startVerificationCheckout } from "@/app/actions/verification";
 import { VERIFICATION_FEE_CENTS, verificationBadgeLabel } from "@/lib/verification";
 import ContributorManager, { type Contributor } from "./ContributorManager";
+import ShareSnippetPanel from "./ShareSnippetPanel";
 import LicenseSettings from "./LicenseSettings";
 import VinylLinkSettings from "./VinylLinkSettings";
 import { formatReleaseDate, isPreorder } from "@/lib/preorder";
@@ -70,6 +71,7 @@ export default function TrackList({
   isPro = false,
   vinylEnabled = true,
   highlightTrackId = null,
+  artistName = "",
 }: {
   tracks: Track[];
   artistId: string;
@@ -81,6 +83,8 @@ export default function TrackList({
   vinylEnabled?: boolean;
   // The song the artist just uploaded: scrolled into view and highlighted.
   highlightTrackId?: string | null;
+  // Shown on the share-snippet video (ShareSnippetPanel.tsx).
+  artistName?: string;
 }) {
   useEffect(() => {
     if (!highlightTrackId) return;
@@ -104,6 +108,7 @@ export default function TrackList({
           isPro={isPro}
           vinylEnabled={vinylEnabled}
           highlighted={track.id === highlightTrackId}
+          artistName={artistName}
         />
       ))}
     </div>
@@ -119,6 +124,7 @@ function TrackRow({
   isPro,
   vinylEnabled,
   highlighted = false,
+  artistName,
 }: {
   track: Track;
   artistId: string;
@@ -128,6 +134,7 @@ function TrackRow({
   isPro: boolean;
   vinylEnabled: boolean;
   highlighted?: boolean;
+  artistName: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(track.title);
@@ -144,6 +151,7 @@ function TrackRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEmbed, setShowEmbed] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showVerifyForm, setShowVerifyForm] = useState(false);
   const [verifyNote, setVerifyNote] = useState(track.verification_note ?? "");
@@ -548,6 +556,14 @@ function TrackRow({
           >
             Edit
           </button>
+          {!track.frozen && (
+            <button
+              onClick={() => setShowShare((v) => !v)}
+              className="font-mono text-xs px-2 py-1 rounded border border-gold/40 text-gold hover:bg-gold/10"
+            >
+              {showShare ? "Hide share" : "Share snippet"}
+            </button>
+          )}
           <button
             onClick={() => setShowEmbed((v) => !v)}
             className="font-mono text-xs px-2 py-1 rounded border border-paper/20 hover:bg-paper/10"
@@ -561,6 +577,15 @@ function TrackRow({
           />
         </div>
       </div>
+      {showShare && !track.frozen && (
+        <ShareSnippetPanel
+          trackId={track.id}
+          title={track.title}
+          artistName={artistName}
+          coverUrl={track.cover_url}
+          previewUrl={track.preview_url}
+        />
+      )}
       {showEmbed && (
         <div className="flex flex-col gap-2 border border-paper/15 rounded px-3 py-2 bg-paper/5">
           <p className="font-mono text-xs text-paper/60">

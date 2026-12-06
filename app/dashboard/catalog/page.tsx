@@ -33,7 +33,7 @@ export default async function CatalogPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, display_name")
     .eq("id", user.id)
     .single();
 
@@ -265,6 +265,7 @@ export default async function CatalogPage({
           isPro={artist.plan === "pro"}
           vinylEnabled={featureOn("vinyl")}
           highlightTrackId={justUploaded?.id ?? null}
+          artistName={profile?.display_name ?? ""}
         />
       )}
     </main>
