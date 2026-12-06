@@ -190,6 +190,7 @@ export async function sendNewReleaseEmails({
   songUrl,
   siteUrl,
   isPreorder,
+  kind = "song",
 }: {
   fans: { email: string; unsubscribeToken: string }[];
   artistName: string;
@@ -198,6 +199,9 @@ export async function sendNewReleaseEmails({
   songUrl: string;
   siteUrl: string;
   isPreorder: boolean;
+  // "album": one email for a whole album upload (app/actions/upload.ts's
+  // finishAlbumUpload) instead of one per song.
+  kind?: "song" | "album";
 }): Promise<{ sent: number; failed: number }> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
@@ -206,8 +210,10 @@ export async function sendNewReleaseEmails({
   }
 
   const subject = isPreorder
-    ? `${artistName} has a new song coming — pre-order "${trackTitle}"`
-    : `New from ${artistName}: "${trackTitle}"`;
+    ? `${artistName} has a new ${kind} coming — pre-order "${trackTitle}"`
+    : kind === "album"
+      ? `New album from ${artistName}: "${trackTitle}"`
+      : `New from ${artistName}: "${trackTitle}"`;
 
   function html(unsubscribeUrl: string) {
     return `
@@ -215,13 +221,13 @@ export async function sendNewReleaseEmails({
       ${coverUrl ? `<img src="${coverUrl}" alt="" width="240" height="240" style="border-radius: 10px; display: block; margin: 0 auto 20px;" />` : ""}
       <h1 style="font-size: 20px; margin-bottom: 8px; text-align: center;">${escapeHtml(trackTitle)}</h1>
       <p style="font-size: 15px; line-height: 1.5; text-align: center;">
-        ${isPreorder ? "A new song is on the way from" : "A new song just dropped from"}
+        ${isPreorder ? `A new ${kind} is on the way from` : `A new ${kind} just dropped from`}
         <strong>${escapeHtml(artistName)}</strong>.
         ${isPreorder ? "Pre-order it now and it's yours on release day." : "Hear a snippet and grab it on Fyby."}
       </p>
       <p style="margin: 28px 0; text-align: center;">
         <a href="${songUrl}" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
-          ${isPreorder ? "Pre-order the song" : "Listen now"}
+          ${isPreorder ? `Pre-order the ${kind}` : "Listen now"}
         </a>
       </p>
       <p style="font-size: 12px; color: #888; text-align: center;">

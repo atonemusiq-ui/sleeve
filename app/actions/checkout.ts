@@ -90,6 +90,11 @@ export async function startCheckout(formData: FormData) {
 // that could drift from it.
 export async function startAlbumCheckout(formData: FormData) {
   const albumId = formData.get("albumId") as string;
+  // Same-origin path to come back to after logging in or canceling (the
+  // artist page's Buy album button sends one; the home page doesn't).
+  const rawReturnTo = formData.get("returnTo") as string | null;
+  const returnTo =
+    rawReturnTo && rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//") ? rawReturnTo : "/";
 
   const supabase = createClient();
 
@@ -101,7 +106,7 @@ export async function startAlbumCheckout(formData: FormData) {
     redirect(
       `/login?message=${encodeURIComponent(
         "Log in or sign up to buy this album."
-      )}&next=${encodeURIComponent("/")}`
+      )}&next=${encodeURIComponent(returnTo)}`
     );
   }
 
@@ -188,7 +193,7 @@ export async function startAlbumCheckout(formData: FormData) {
       },
     ],
     success_url: `${siteUrl}/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${siteUrl}/`,
+    cancel_url: `${siteUrl}${returnTo}`,
     metadata: {
       album_id: album.id,
       fan_id: user.id,

@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import UploadForm from "../UploadForm";
+import AlbumUploadForm from "../AlbumUploadForm";
 import AlbumManager, { type Album } from "../AlbumManager";
 import { GENRES } from "@/lib/genres";
 
@@ -108,6 +109,8 @@ export default async function MusicLibraryPage() {
       <div className="ticket-divider mb-10" />
 
       {artist?.id && <UploadForm artistId={artist.id} allGenres={allGenres} />}
+
+      {artist?.id && <AlbumUploadForm artistId={artist.id} allGenres={allGenres} />}
 
       {artist?.id && <AlbumManager tracks={albumEligibleTracks} albums={albums} />}
 

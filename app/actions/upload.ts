@@ -35,6 +35,10 @@ export type PublishTrackInput = {
   // Optional pre-order release date ("YYYY-MM-DD" from a date input; see
   // lib/preorder.ts). Blank/omitted = released immediately.
   releaseDate?: string | null;
+  // false = don't email the artist's mailing list about this song. Album
+  // uploads (AlbumUploadForm.tsx) pass false for each song and send one
+  // email for the whole album from finishAlbumUpload() instead.
+  notifyFans?: boolean;
 };
 
 export type PublishTrackResult =
@@ -179,7 +183,7 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
   // on (artists.notify_fans_on_release, default on), everyone on their list
   // who hasn't unsubscribed gets an email linking to the song's snippet page.
   // Best-effort — a mail problem never undoes the upload.
-  try {
+  if (input.notifyFans !== false) try {
     const { data: artistRow } = await admin
       .from("artists")
       .select("notify_fans_on_release, mailing_list_enabled, profiles ( display_name )")
@@ -217,4 +221,122 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
   // The new id lets the upload form send the artist straight to this song
   // in their Catalog, with a "your song is uploaded" confirmation.
   return { status: "published", trackId: inserted.id };
+}
+
+// ---------------------------------------------------------------------------
+// Whole-album upload (app/dashboard/AlbumUploadForm.tsx).
+//
+// The browser uploads and publishes each song with publishTrack() above
+// (notifyFans: false, so fans don't get one email per song), then calls this
+// once with the published track ids, in album order, to create the album
+// with its cover and price and send the mailing list one "new album" email.
+// ---------------------------------------------------------------------------
+
+// Same bounds as app/actions/albums.ts.
+const MIN_ALBUM_PRICE_CENTS = 100;
+const MAX_ALBUM_PRICE_CENTS = 10000;
+
+export type FinishAlbumUploadInput = {
+  artistId: string;
+  title: string;
+  priceCents: number;
+  coverUrl: string | null;
+  trackIds: string[];
+};
+
+export async function finishAlbumUpload(
+  input: FinishAlbumUploadInput
+): Promise<{ albumId?: string; error?: string }> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "You need to be logged in." };
+
+  const admin = createServiceRoleClient();
+  const { data: artist } = await admin
+    .from("artists")
+    .select("id, notify_fans_on_release, profiles ( display_name )")
+    .eq("id", input.artistId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!artist) return { error: "That artist account doesn't match your login." };
+
+  const title = input.title?.trim();
+  if (!title) return { error: "Give your album a title." };
+  if (
+    !Number.isFinite(input.priceCents) ||
+    input.priceCents < MIN_ALBUM_PRICE_CENTS ||
+    input.priceCents > MAX_ALBUM_PRICE_CENTS
+  ) {
+    return {
+      error: `Album price must be between $${(MIN_ALBUM_PRICE_CENTS / 100).toFixed(2)} and $${(
+        MAX_ALBUM_PRICE_CENTS / 100
+      ).toFixed(2)}.`,
+    };
+  }
+
+  const trackIds = Array.from(new Set((input.trackIds ?? []).filter((id) => typeof id === "string")));
+  if (trackIds.length === 0) return { error: "None of the songs were released, so there's no album to make." };
+  const { data: owned } = await admin.from("tracks").select("id").eq("artist_id", artist.id).in("id", trackIds);
+  if ((owned ?? []).length !== trackIds.length) {
+    return { error: "One or more songs don't belong to your account." };
+  }
+
+  const { data: album, error } = await admin
+    .from("albums")
+    .insert({
+      artist_id: artist.id,
+      title,
+      price_cents: Math.round(input.priceCents),
+      cover_url: input.coverUrl || DEFAULT_TRACK_COVER_URL,
+    })
+    .select("id")
+    .single();
+  if (error || !album) return { error: `Creating the album failed: ${error?.message ?? "unknown error"}` };
+
+  const { error: linkError } = await admin
+    .from("album_tracks")
+    .insert(trackIds.map((trackId, index) => ({ album_id: album.id, track_id: trackId, track_order: index })));
+  if (linkError) {
+    await admin.from("albums").delete().eq("id", album.id);
+    return { error: `Adding songs to the album failed: ${linkError.message}` };
+  }
+
+  // One "new album" email to the mailing list. Best-effort.
+  if ((artist as any).notify_fans_on_release !== false) {
+    try {
+      const { data: fans } = await admin
+        .from("artist_fans")
+        .select("fan_email, unsubscribe_token")
+        .eq("artist_id", artist.id)
+        .is("unsubscribed_at", null);
+      if (fans && fans.length > 0) {
+        const profile: any = Array.isArray((artist as any).profiles)
+          ? (artist as any).profiles[0]
+          : (artist as any).profiles;
+        const site = siteOrigin();
+        const result = await sendNewReleaseEmails({
+          fans: fans.map((f: any) => ({ email: f.fan_email, unsubscribeToken: f.unsubscribe_token })),
+          artistName: profile?.display_name?.trim() || "An artist you follow",
+          trackTitle: title,
+          coverUrl: input.coverUrl || DEFAULT_TRACK_COVER_URL,
+          songUrl: `${site}/artists/${artist.id}#album-${album.id}`,
+          siteUrl: site,
+          isPreorder: false,
+          kind: "album",
+        });
+        console.log(`[release email] album ${title}: sent ${result.sent}, failed ${result.failed}`);
+      }
+    } catch (mailErr: any) {
+      console.error("New-album emails failed:", mailErr?.message);
+    }
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/library");
+  revalidatePath("/dashboard/catalog");
+  revalidatePath("/");
+  revalidatePath(`/artists/${artist.id}`);
+  return { albumId: album.id };
 }
