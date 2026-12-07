@@ -375,6 +375,7 @@ create policy "artists manage contributors on their own tracks"
 create or replace function public.check_contributor_percentage_total()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 declare
   total numeric;

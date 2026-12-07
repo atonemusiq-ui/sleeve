@@ -41,6 +41,9 @@ import { artistCirclePhoto } from "@/lib/artistPhoto";
 // why there's a separate downloadable QR sticker for those
 // (app/artists/[id]/share-card/route.tsx).
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+  // A malformed link (e.g. /artists/null from a stale share or crawler) would
+  // otherwise hit PostgREST with id=eq.null and log a 400 on every visit.
+  if (!isUuid(params.id)) return { title: "Artist not found | Fyby" };
   const admin = createServiceRoleClient();
   const { data: artist } = await admin
     .from("artists")
@@ -68,6 +71,8 @@ export default async function ArtistPage({
   params: { id: string };
   searchParams: { superfan?: string; gift?: string; ref?: string };
 }) {
+  if (!isUuid(params.id)) notFound();
+
   const supabase = createClient();
   const t = getT();
   const lang = getLang();
