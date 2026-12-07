@@ -12,6 +12,7 @@ import {
 } from "@/lib/phases";
 import { buildCsp, createNonce } from "@/lib/security/csp";
 import { clientIpFromHeaders, isAdminIpAllowed } from "@/lib/security/adminIp";
+import { SETUP_LATER_COOKIE } from "@/lib/onboardingCopy";
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -93,14 +94,28 @@ export async function middleware(request: NextRequest) {
   // New artists finish the step-by-step setup before the dashboard
   // (app/welcome, lib/onboarding.ts). The flag lives in app_metadata, which
   // only the server can set, and getUser() above reads it fresh.
-  if (
-    (path === "/dashboard" || path.startsWith("/dashboard/")) &&
-    (user?.app_metadata as Record<string, unknown> | undefined)?.onboarding === "pending"
-  ) {
-    const welcome = request.nextUrl.clone();
-    welcome.pathname = "/welcome";
-    welcome.search = "";
-    return finish(NextResponse.redirect(welcome));
+  // "pending" = new artist, always sent to /welcome until done.
+  // "resume"  = existing artist who hadn't finished; sent to /welcome too,
+  //             but "finish later" (/dashboard?later=1) lets them through for
+  //             the rest of this browser session.
+  if (path === "/dashboard" || path.startsWith("/dashboard/")) {
+    const flag = (user?.app_metadata as Record<string, unknown> | undefined)?.onboarding;
+    if (flag === "resume" && request.nextUrl.searchParams.get("later") === "1") {
+      const clean = request.nextUrl.clone();
+      clean.searchParams.delete("later");
+      const res = finish(NextResponse.redirect(clean));
+      // Session cookie (no maxAge): gone when the browser closes, so the
+      // next login lands on their next setup step again.
+      res.cookies.set({ name: SETUP_LATER_COOKIE, value: "1", path: "/", httpOnly: true, sameSite: "lax", secure: true });
+      return res;
+    }
+    const later = flag === "resume" && request.cookies.get(SETUP_LATER_COOKIE)?.value === "1";
+    if ((flag === "pending" || flag === "resume") && !later) {
+      const welcome = request.nextUrl.clone();
+      welcome.pathname = "/welcome";
+      welcome.search = "";
+      return finish(NextResponse.redirect(welcome));
+    }
   }
 
   // Hand the phase to server components (lib/phaseServer.ts reads it).

@@ -69,6 +69,14 @@ export default async function WelcomePage({ searchParams }: { searchParams?: { s
       </ol>
       <p className="font-mono text-xs text-paper/60 mb-8">
         Step {stepIndex + 1} of {STEPS.length}: {STEP_LABELS[step]}
+        {state.flag === "resume" && step !== "live" && (
+          <>
+            {" · "}
+            <Link href="/dashboard?later=1" className="text-paper/50 hover:text-gold underline">
+              Finish later
+            </Link>
+          </>
+        )}
       </p>
 
       {step === "profile" && (

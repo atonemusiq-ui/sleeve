@@ -16,11 +16,18 @@ import { payoutStatus } from "@/lib/stripe/accountStatus";
 // Artists who joined before the wizard existed have no `onboarding` flag:
 // they aren't forced through it, but the dashboard shows a "finish setting up"
 // banner linking here until the same steps are done.
+//
+// Existing artists who hadn't finished setting up can be marked "resume"
+// (scripts/mark-unfinished-artists.sql). Like "pending", logging in takes
+// them to their next step here instead of the dashboard, but their public
+// page is NOT hidden (they may already have songs on sale), and they can
+// choose "finish later" to reach the dashboard for the rest of that browser
+// session (SETUP_LATER_COOKIE, middleware.ts).
 
-export { STEPS, STEP_LABELS, CREDITS_ATTESTATION_TEXT, CREDITS_TEXT_VERSION } from "@/lib/onboardingCopy";
+export { STEPS, STEP_LABELS, CREDITS_ATTESTATION_TEXT, CREDITS_TEXT_VERSION, SETUP_LATER_COOKIE } from "@/lib/onboardingCopy";
 export type { Step } from "@/lib/onboardingCopy";
 
-export type OnboardingFlag = "pending" | "done" | null;
+export type OnboardingFlag = "pending" | "resume" | "done" | null;
 
 export type CreditsRecord = {
   trackId: string;
@@ -47,7 +54,7 @@ export type OnboardingState = {
 
 export function onboardingFlag(user: Pick<User, "app_metadata"> | null | undefined): OnboardingFlag {
   const v = (user?.app_metadata as Record<string, unknown> | undefined)?.onboarding;
-  return v === "pending" || v === "done" ? v : null;
+  return v === "pending" || v === "resume" || v === "done" ? v : null;
 }
 
 export async function getOnboardingState(supabase: SupabaseClient, user: User): Promise<OnboardingState | null> {

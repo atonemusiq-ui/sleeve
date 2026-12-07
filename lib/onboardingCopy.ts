@@ -4,6 +4,10 @@
 export const STEPS = ["profile", "song", "credits", "payouts", "live"] as const;
 export type Step = (typeof STEPS)[number];
 
+// Set by "finish later" on /welcome for existing artists marked "resume"
+// (see lib/onboarding.ts, middleware.ts).
+export const SETUP_LATER_COOKIE = "fyby_setup_later";
+
 export const STEP_LABELS: Record<Step, string> = {
   profile: "Your profile",
   song: "First song",
