@@ -90,6 +90,19 @@ export async function middleware(request: NextRequest) {
     return finish(NextResponse.redirect(home));
   }
 
+  // New artists finish the step-by-step setup before the dashboard
+  // (app/welcome, lib/onboarding.ts). The flag lives in app_metadata, which
+  // only the server can set, and getUser() above reads it fresh.
+  if (
+    (path === "/dashboard" || path.startsWith("/dashboard/")) &&
+    (user?.app_metadata as Record<string, unknown> | undefined)?.onboarding === "pending"
+  ) {
+    const welcome = request.nextUrl.clone();
+    welcome.pathname = "/welcome";
+    welcome.search = "";
+    return finish(NextResponse.redirect(welcome));
+  }
+
   // Hand the phase to server components (lib/phaseServer.ts reads it).
   // Overwritten every request, so a client can't spoof it.
   const requestHeaders = new Headers(request.headers);

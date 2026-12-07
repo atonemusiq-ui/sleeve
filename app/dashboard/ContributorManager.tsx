@@ -24,11 +24,14 @@ export type Contributor = {
 export default function ContributorManager({
   trackId,
   contributors,
+  defaultOpen = false,
 }: {
   trackId: string;
   contributors: Contributor[];
+  // Starts expanded (the new-artist wizard, app/welcome/CreditsStep.tsx).
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

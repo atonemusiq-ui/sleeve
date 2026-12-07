@@ -114,6 +114,18 @@ export async function signup(formData: FormData) {
   // there's nothing left to insert here.
   await claimPastPurchases(data.user.id, email);
 
+  // New artists go through the step-by-step setup (app/welcome, see
+  // lib/onboarding.ts) before they reach the dashboard. Stored in
+  // app_metadata so only the server can change it.
+  if (role === "artist") {
+    const { error: flagError } = await admin.auth.admin.updateUserById(data.user.id, {
+      app_metadata: { ...(data.user.app_metadata ?? {}), onboarding: "pending" },
+    });
+    if (flagError) {
+      console.error("[signup] couldn't mark artist for onboarding", { userId: data.user.id, message: flagError.message });
+    }
+  }
+
   // Email confirmation is required, so signUp() didn't return an active
   // session yet. Two-step signup: the confirmation email Supabase just sent
   // carries a 6-digit code ({{ .Token }} in the "Confirm signup" template),

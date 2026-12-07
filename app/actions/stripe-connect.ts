@@ -33,6 +33,12 @@ export async function connectStripeAccount() {
   return connectStripeAccountFor("artists", "/dashboard");
 }
 
+// Same flow from the new-artist wizard (app/welcome): Stripe sends them back
+// to the "Get paid" step instead of the dashboard.
+export async function connectStripeAccountFromWelcome() {
+  return connectStripeAccountFor("artists", "/welcome?step=payouts");
+}
+
 // Fyby Vendors (lib/vendors.ts) get paid exactly like artists: the same
 // Express connected account flow, stored on their own vendors row.
 export async function connectVendorStripeAccount() {

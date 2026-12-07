@@ -41,7 +41,24 @@ function extensionForMime(mime: string): string {
   return "jpg";
 }
 
-export default function UploadForm({ artistId, allGenres }: { artistId: string; allGenres: string[] }) {
+export default function UploadForm({
+  artistId,
+  allGenres,
+  embedded = false,
+  profilePhotoUrl = null,
+  afterPublishHref,
+}: {
+  artistId: string;
+  allGenres: string[];
+  // The new-artist wizard (app/welcome) shows the form open, without the
+  // collapsible "Release a track" wrapper, and moves on to its next step
+  // after publishing instead of the catalog.
+  embedded?: boolean;
+  // Offered as a one-tap cover ("use my profile photo") for artists who
+  // don't have cover art yet.
+  profilePhotoUrl?: string | null;
+  afterPublishHref?: string;
+}) {
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("5.00");
   const [genre, setGenre] = useState("");
@@ -59,6 +76,7 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
   const [rightsAttested, setRightsAttested] = useState(false);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [useProfilePhoto, setUseProfilePhoto] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadStep, setUploadStep] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -233,6 +251,9 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
         if (coverError) throw new Error(`Cover upload failed: ${friendlyUploadError(0, coverError.message)}`);
 
         coverUrl = supabase.storage.from("track-covers").getPublicUrl(coverPath).data.publicUrl;
+      } else if (useProfilePhoto && profilePhotoUrl) {
+        // Already public in the "artist-photos" bucket, so no re-upload.
+        coverUrl = profilePhotoUrl;
       }
 
       setUploadStep("Publishing");
@@ -284,12 +305,14 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
       setRightsAttested(false);
       setAudioFile(null);
       setCoverFile(null);
+      setUseProfilePhoto(false);
       setEmbeddedArtwork(null);
       // Confirm the upload and take the artist to the Catalog, scrolled to
       // and highlighting the song they just released.
       setUploadStep("Uploaded! Taking you to your song");
       published = true;
-      router.push(`/dashboard/catalog?uploaded=${result.trackId}#track-${result.trackId}`);
+      router.push(afterPublishHref ?? `/dashboard/catalog?uploaded=${result.trackId}#track-${result.trackId}`);
+      router.refresh();
     } catch (err: any) {
       setError(err.message ?? "Something went wrong.");
     } finally {
@@ -315,8 +338,7 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
     if (error || flagged !== null) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [error, flagged]);
 
-  return (
-    <CollapsibleSection title="Release a track">
+  const form = (
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <p ref={errorRef} className={error ? "text-rust font-mono text-sm" : "hidden"}>{error}</p>
 
@@ -650,7 +672,7 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
           <div className="w-20 h-20 rounded bg-paper/10 flex-shrink-0 overflow-hidden border border-paper/15">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={coverFile ? URL.createObjectURL(coverFile) : DEFAULT_TRACK_COVER_URL}
+              src={coverFile ? URL.createObjectURL(coverFile) : useProfilePhoto && profilePhotoUrl ? profilePhotoUrl : DEFAULT_TRACK_COVER_URL}
               alt=""
               className="w-full h-full object-cover"
             />
@@ -667,11 +689,32 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
                   Remove
                 </button>
               </div>
+            ) : useProfilePhoto && profilePhotoUrl ? (
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-mono text-xs text-paper/70">Using your profile photo as the cover.</p>
+                <button
+                  type="button"
+                  onClick={() => setUseProfilePhoto(false)}
+                  className="font-mono text-xs text-rust hover:underline flex-shrink-0"
+                >
+                  Remove
+                </button>
+              </div>
             ) : (
               <>
                 <p className="font-mono text-xs text-paper/60 mb-2">
-                  Upload your artwork here — or leave blank for the default Fyby cover.
+                  Upload square artwork (3000 × 3000 pixels is ideal){profilePhotoUrl ? ", use your profile photo," : ""} or
+                  leave blank for the default Fyby cover.
                 </p>
+                {profilePhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setUseProfilePhoto(true)}
+                    className="mb-2 font-mono text-xs px-3 py-1.5 rounded border border-gold/40 text-gold hover:bg-gold/10"
+                  >
+                    Use my profile photo as the cover
+                  </button>
+                )}
                 <input
                   type="file"
                   accept="image/*"
@@ -706,6 +749,8 @@ export default function UploadForm({ artistId, allGenres }: { artistId: string; 
         </div>
       )}
       </form>
-    </CollapsibleSection>
   );
+
+  if (embedded) return form;
+  return <CollapsibleSection title="Release a track">{form}</CollapsibleSection>;
 }

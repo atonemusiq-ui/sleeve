@@ -171,6 +171,16 @@ export default async function DashboardPage({
   const hasVideo = Boolean((artist as any)?.bio_video_url);
   const newBookingsCount = bookingRequests.filter((r) => r.status === "new").length;
 
+  // Artists who joined before the step-by-step setup (app/welcome) aren't
+  // forced through it, but are nudged until their page is complete. New
+  // artists never see this: middleware keeps them on /welcome until done.
+  const setupMissing = [
+    !(artist as any)?.bio_photo_url && "profile photo",
+    !trackCount && "first song",
+    !stripeReady && "payout setup",
+  ].filter(Boolean) as string[];
+  const showSetupBanner = (user.app_metadata as any)?.onboarding !== "done" && setupMissing.length > 0;
+
   return (
     <main className="max-w-5xl mx-auto px-6 py-12">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-12">
@@ -200,6 +210,21 @@ export default async function DashboardPage({
       </header>
 
       <div className="ticket-divider mb-10" />
+
+      {showSetupBanner && (
+        <Link
+          href="/welcome"
+          className="flex items-center justify-between gap-4 border border-rust/50 rounded-lg px-6 py-5 mb-10 bg-rust/10 hover:bg-rust/15"
+        >
+          <div>
+            <h2 className="font-display text-lg text-paper">Finish setting up your page</h2>
+            <p className="font-mono text-xs text-paper/70 mt-1">
+              Still missing: {setupMissing.join(", ")}. It takes a few minutes, step by step.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-gold flex-shrink-0">Continue &rarr;</span>
+        </Link>
+      )}
 
       <Link
         href="/dashboard/library"
