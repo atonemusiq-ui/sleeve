@@ -47,6 +47,10 @@ export default function UploadForm({
   embedded = false,
   profilePhotoUrl = null,
   afterPublishHref,
+  labels = [],
+  defaultLabelId = "",
+  returnTo,
+  isAiArtist = false,
 }: {
   artistId: string;
   allGenres: string[];
@@ -58,7 +62,15 @@ export default function UploadForm({
   // don't have cover art yet.
   profilePhotoUrl?: string | null;
   afterPublishHref?: string;
+  // Fyby Label Accounts (app/dashboard/label/page.tsx): labels this song
+  // can be released under, the one picked by default, and where to go after
+  // publishing (instead of the artist's own Catalog).
+  labels?: { id: string; name: string }[];
+  defaultLabelId?: string;
+  returnTo?: string;
+  isAiArtist?: boolean;
 }) {
+  const [labelId, setLabelId] = useState(defaultLabelId);
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("5.00");
   const [genre, setGenre] = useState("");
@@ -68,7 +80,7 @@ export default function UploadForm({
   const [suggestedGenre, setSuggestedGenre] = useState("");
   const [suggestingGenre, setSuggestingGenre] = useState(false);
   const [suggestGenreMessage, setSuggestGenreMessage] = useState<string | null>(null);
-  const [aiDisclosure, setAiDisclosure] = useState<AiDisclosureLevel>("human");
+  const [aiDisclosure, setAiDisclosure] = useState<AiDisclosureLevel>(isAiArtist ? "ai_generated" : "human");
   const [explicit, setExplicit] = useState(false);
   const [releaseDate, setReleaseDate] = useState("");
   const [radioOptIn, setRadioOptIn] = useState(false);
@@ -279,6 +291,7 @@ export default function UploadForm({
         mood: mood || null,
             lyrics: lyrics.trim() || null,
         releaseDate: releaseDate || null,
+        labelId: labelId || null,
       });
 
       if (result.status === "error") {
@@ -297,7 +310,8 @@ export default function UploadForm({
       setSubgenre("");
       setCustomTag("");
           setLyrics("");
-      setAiDisclosure("human");
+      setAiDisclosure(isAiArtist ? "ai_generated" : "human");
+      setLabelId(defaultLabelId);
       setExplicit(false);
       setReleaseDate("");
       setRadioOptIn(false);
@@ -311,7 +325,12 @@ export default function UploadForm({
       // and highlighting the song they just released.
       setUploadStep("Uploaded! Taking you to your song");
       published = true;
-      router.push(afterPublishHref ?? `/dashboard/catalog?uploaded=${result.trackId}#track-${result.trackId}`);
+      router.push(
+        afterPublishHref ??
+          (returnTo
+            ? `${returnTo}${returnTo.includes("?") ? "&" : "?"}uploaded=${result.trackId}`
+            : `/dashboard/catalog?uploaded=${result.trackId}#track-${result.trackId}`)
+      );
       router.refresh();
     } catch (err: any) {
       setError(err.message ?? "Something went wrong.");
@@ -359,6 +378,29 @@ export default function UploadForm({
           className="w-full bg-paper/5 border border-paper/20 rounded px-3 py-2 text-paper"
         />
       </div>
+
+      {labels.length > 0 && (
+        <div>
+          <label htmlFor="release-label" className="block font-mono text-xs text-paper/60 mb-1">
+            Release under label
+          </label>
+          <select
+            id="release-label"
+            value={labelId}
+            onChange={(e) => setLabelId(e.target.value)}
+            className="w-full bg-paper/5 border border-gold/40 rounded px-3 py-2 text-paper font-mono"
+          >
+            <option value="" className="bg-ink text-paper">
+              No label
+            </option>
+            {labels.map((l) => (
+              <option key={l.id} value={l.id} className="bg-ink text-paper">
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div>
         <label className="block font-mono text-xs text-paper/60 mb-1">Price (USD)</label>

@@ -12,6 +12,7 @@ import { releaseAtFromDateInput } from "@/lib/preorder";
 import { revalidatePath } from "next/cache";
 import { sendNewReleaseEmails } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
+import { managingLink, isLabelMember } from "@/lib/labels";
 
 export type PublishTrackInput = {
   artistId: string;
@@ -39,6 +40,9 @@ export type PublishTrackInput = {
   // uploads (AlbumUploadForm.tsx) pass false for each song and send one
   // email for the whole album from finishAlbumUpload() instead.
   notifyFans?: boolean;
+  // Fyby Label Accounts: release this song under one of the uploader's
+  // labels (tracks.label_id). Blank = no label.
+  labelId?: string | null;
 };
 
 export type PublishTrackResult =
@@ -67,15 +71,35 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
   // Confirm the artist row actually belongs to this user — the client sends
   // artistId, so don't trust it blindly even though the later `tracks`
   // insert also has this behind RLS in the (unused-here) client path.
+  // Also allowed: a label member uploading for an artist on their label's
+  // active roster (lib/labels.ts, supabase/labels.sql).
   const { data: artist } = await admin
     .from("artists")
-    .select("id")
+    .select("id, user_id, is_ai")
     .eq("id", input.artistId)
-    .eq("user_id", user.id)
-    .single();
+    .maybeSingle();
 
-  if (!artist) {
+  const ownsArtist = Boolean(artist && artist.user_id === user.id);
+  const labelId = input.labelId || null;
+  let labelLink: { labelId: string; labelSharePercent: number } | null = null;
+  if (artist && labelId) {
+    labelLink = await managingLink(user.id, artist.id, labelId);
+    if (!labelLink) {
+      // The artist themselves can still release under a label they're on
+      // only if they're also a member of that label.
+      if (!(ownsArtist && (await isLabelMember(user.id, labelId)))) {
+        return { status: "error", message: "You can't release songs for this artist under that label." };
+      }
+    }
+  }
+  const managesArtist = artist && !ownsArtist ? Boolean(labelLink || (await managingLink(user.id, artist.id))) : false;
+
+  if (!artist || (!ownsArtist && !managesArtist)) {
     return { status: "error", message: "That artist account doesn't match your login." };
+  }
+
+  if ((artist as any).is_ai && input.aiDisclosure === "human") {
+    return { status: "error", message: "This is an AI artist, so the song has to be marked as made with AI." };
   }
 
   // Single-track pricing is a fixed $3/$4/$5 menu (see the price <select> in
@@ -170,6 +194,7 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
     radio_opt_in: Boolean(input.radioOptIn),
     radio_opted_in_at: input.radioOptIn ? new Date().toISOString() : null,
     mood: input.mood || null,
+    label_id: labelId,
     // Only written for a pre-order, so a normal upload's insert is exactly
     // what it was before this column existed.
     ...(release.releaseAt ? { release_at: release.releaseAt } : {}),
@@ -177,6 +202,26 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
 
   if (error) {
     return { status: "error", message: `Saving track failed: ${error.message}` };
+  }
+
+  // The label's default share of this artist's payout, added as an automatic
+  // contributor split (paid by the Stripe webhook like any contributor).
+  // Paid straight to the label's Stripe once it has one; until then it shows
+  // with a "Copy payout link" like other contributors.
+  if (labelLink && labelLink.labelSharePercent > 0) {
+    const { data: label } = await admin
+      .from("labels")
+      .select("name, stripe_account_id")
+      .eq("id", labelLink.labelId)
+      .maybeSingle();
+    const { error: splitError } = await admin.from("contributors").insert({
+      track_id: inserted.id,
+      name: label?.name ?? "Label",
+      percentage: labelLink.labelSharePercent,
+      publishing_info: "Label share",
+      stripe_account_id: label?.stripe_account_id ?? null,
+    });
+    if (splitError) console.error("Adding the label split failed:", splitError.message);
   }
 
   // Mailing list: if the artist has "Email my fans when I release a song"
@@ -218,6 +263,7 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/catalog");
+  revalidatePath("/dashboard/label");
   // The new id lets the upload form send the artist straight to this song
   // in their Catalog, with a "your song is uploaded" confirmation.
   return { status: "published", trackId: inserted.id };
