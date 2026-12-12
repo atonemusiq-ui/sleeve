@@ -4,6 +4,16 @@ const isDev = process.env.NODE_ENV !== "production";
 const nextConfig = {
   // Don't advertise the framework in every response.
   poweredByHeader: false,
+  // Covers live in Supabase Storage and are served through next/image
+  // (app/CoverImage.tsx) so visitors get a small resized copy instead of
+  // the full upload. Cover file names are unique per upload, so a resized
+  // copy can be cached for a long time.
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "*.supabase.co", pathname: "/storage/v1/object/public/**" },
+    ],
+    minimumCacheTTL: 60 * 60 * 24 * 31,
+  },
   experimental: {
     serverActions: {
       // Server Actions are blocked by Next's built-in same-origin check unless

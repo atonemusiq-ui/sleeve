@@ -5,6 +5,7 @@ import { tracksNeedingCoverCredit } from "@/lib/coverCompliance";
 import { aiDisclosureBadge } from "@/lib/aiDisclosure";
 import { isUuid } from "@/lib/uuid";
 import Link from "next/link";
+import CoverImage from "@/app/CoverImage";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import BookingForm from "./BookingForm";
@@ -516,8 +517,7 @@ export default async function ArtistPage({
                     >
                       <div className="w-full sm:w-36 aspect-square sm:h-36 flex-shrink-0 rounded-lg bg-[#2B2230] overflow-hidden">
                         {album.cover_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={album.cover_url} alt="" className="w-full h-full object-cover" />
+                          <CoverImage src={album.cover_url} sizes="(max-width: 640px) 100vw, 144px" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">♪</div>
                         )}
@@ -582,8 +582,7 @@ export default async function ArtistPage({
                     <div className="flex items-center gap-3 sm:gap-3.5">
                       <div className="relative w-11 h-11 flex-shrink-0 rounded-md bg-[#2B2230] overflow-hidden">
                         {track.cover_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={track.cover_url} alt="" className="w-full h-full object-cover" />
+                          <CoverImage src={track.cover_url} sizes="44px" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-paper/30">♪</div>
                         )}

@@ -83,6 +83,7 @@ const es: Messages = {
     newReleases: "Nuevos lanzamientos",
     aiMusic: "Música con IA",
     all: "Todo",
+    showAll: "Ver las {count}",
     unknownArtist: "Artista desconocido",
     preorderOut: "Preventa · Sale el {date}",
     partOfAlbumOne: "Parte del álbum {title} ({count} canción)",

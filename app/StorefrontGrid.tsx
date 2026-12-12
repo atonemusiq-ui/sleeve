@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import TrackAudio, { UnlessOwned } from "@/app/TrackAudio";
 import Link from "next/link";
+import CoverImage from "@/app/CoverImage";
 import { aiDisclosureBadge, isAiMusic, type AiDisclosureLevel } from "@/lib/aiDisclosure";
 import { verificationBadgeLabel } from "@/lib/verification";
 import { formatReleaseDate, isPreorder } from "@/lib/preorder";
@@ -34,6 +35,9 @@ type Track = {
 };
 
 type AlbumRef = { id: string; title: string; price_cents: number };
+
+// How many tracks a browse row shows before its "Show all" button.
+const ROW_LIMIT = 12;
 
 export default function StorefrontGrid({
   tracks,
@@ -206,7 +210,13 @@ function GenreRow({
     return Array.from(new Set(tracks.map((t) => t.subgenre).filter((sg): sg is string => Boolean(sg))));
   }, [tracks, showSubgenreTabs]);
 
-  const visibleTracks = activeSubgenre ? tracks.filter((t) => t.subgenre === activeSubgenre) : tracks;
+  const filteredTracks = activeSubgenre ? tracks.filter((t) => t.subgenre === activeSubgenre) : tracks;
+  // Each row starts with its newest ROW_LIMIT tracks so the page doesn't
+  // build (and download covers for) every track in every row at once;
+  // "Show all" opens the rest of that row.
+  const [showAll, setShowAll] = useState(false);
+  const visibleTracks = showAll ? filteredTracks : filteredTracks.slice(0, ROW_LIMIT);
+  const hiddenCount = filteredTracks.length - visibleTracks.length;
 
   return (
     <div className="mb-10">
@@ -248,6 +258,17 @@ function GenreRow({
             <TrackTile track={track} {...tileProps} />
           </div>
         ))}
+        {hiddenCount > 0 && (
+          <div className="snap-start shrink-0 w-40 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className="font-mono text-xs px-3 py-2 rounded border border-gold/40 text-gold hover:bg-gold/10"
+            >
+              {t("store.showAll", { count: filteredTracks.length })}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -277,8 +298,7 @@ function TrackTile({
       <div>
         <div className="w-full aspect-square rounded bg-paper/10 overflow-hidden mb-4">
           {track.cover_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={track.cover_url} alt="" className="w-full h-full object-cover" />
+            <CoverImage src={track.cover_url} sizes="(max-width: 640px) 100vw, 256px" />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">
               ♪

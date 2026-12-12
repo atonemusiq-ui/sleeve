@@ -81,6 +81,7 @@ const en = {
     newReleases: "New Releases",
     aiMusic: "AI Music",
     all: "All",
+    showAll: "Show all {count}",
     unknownArtist: "Unknown artist",
     preorderOut: "Pre-order · Out {date}",
     partOfAlbumOne: "Part of the album {title} ({count} track)",

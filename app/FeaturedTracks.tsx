@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CoverImage from "@/app/CoverImage";
 import TrackAudio, { UnlessOwned } from "@/app/TrackAudio";
 import { getT } from "@/lib/i18n/server";
 
@@ -50,8 +51,7 @@ export default function FeaturedTracks({
                 className="w-full aspect-square rounded bg-paper/10 overflow-hidden block"
               >
                 {track.cover_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={track.cover_url} alt="" className="w-full h-full object-cover hover:opacity-90 transition-opacity" />
+                  <CoverImage src={track.cover_url} className="hover:opacity-90 transition-opacity" sizes="(max-width: 640px) 100vw, 400px" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">
                     ♪
@@ -61,8 +61,7 @@ export default function FeaturedTracks({
             ) : (
               <div className="w-full aspect-square rounded bg-paper/10 overflow-hidden">
                 {track.cover_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={track.cover_url} alt="" className="w-full h-full object-cover" />
+                  <CoverImage src={track.cover_url} sizes="(max-width: 640px) 100vw, 400px" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">
                     ♪
