@@ -6,6 +6,7 @@ import { findDuplicateTrack } from "@/lib/fingerprint/check-duplicate";
 import { isAllowedTrackPrice, trackPriceError } from "@/lib/trackPricing";
 import { isValidGenre, isValidSubgenre, MAX_CUSTOM_TAG_LENGTH } from "@/lib/genres";
 import { isAiDisclosureLevel, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { canBeSoulMade, SOUL_MADE_NAME } from "@/lib/soulMade";
 import { DEFAULT_TRACK_COVER_URL } from "@/lib/defaultCover";
 import { isValidMood } from "@/lib/radio";
 import { releaseAtFromDateInput } from "@/lib/preorder";
@@ -27,6 +28,9 @@ export type PublishTrackInput = {
   subgenre: string | null;
   customTag: string | null;
   aiDisclosure: AiDisclosureLevel;
+  // "Soul Made" (lib/soulMade.ts): the artist ticked "no AI used". Optional
+  // so older callers that don't send it simply leave it off.
+  noAi?: boolean;
   explicit: boolean;
   rightsAttested: boolean;
     lyrics: string | null;
@@ -144,6 +148,12 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
   if (!isAiDisclosureLevel(input.aiDisclosure)) {
     return { status: "error", message: "Please answer the AI disclosure question." };
   }
+  if (input.noAi && !canBeSoulMade(input.aiDisclosure)) {
+    return {
+      status: "error",
+      message: `${SOUL_MADE_NAME} is only for songs made with no AI. Change the AI answer to "No" or untick ${SOUL_MADE_NAME}.`,
+    };
+  }
   if (!input.rightsAttested) {
     return {
       status: "error",
@@ -189,6 +199,8 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
     subgenre: input.subgenre || null,
     custom_tag: customTag,
     ai_disclosure: input.aiDisclosure,
+    // Only written when ticked, so a normal upload's insert is unchanged.
+    ...(input.noAi ? { no_ai: true } : {}),
     explicit: input.explicit,
         lyrics: input.lyrics || null,
     radio_opt_in: Boolean(input.radioOptIn),

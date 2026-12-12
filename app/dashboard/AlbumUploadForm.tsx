@@ -10,6 +10,8 @@ import { publishTrack, finishAlbumUpload } from "@/app/actions/upload";
 import CollapsibleSection from "@/app/CollapsibleSection";
 import { COVERS_GENRE, subgenresFor } from "@/lib/genres";
 import { AI_DISCLOSURE_LEVELS, RIGHTS_ATTESTATION_TEXT, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { SoulMadeCheckbox } from "@/app/SoulMade";
+import { canBeSoulMade } from "@/lib/soulMade";
 import { RADIO_OPT_IN_TEXT, RADIO_EXCLUDED_GENRES } from "@/lib/radio";
 import { DEFAULT_TRACK_COVER_URL } from "@/lib/defaultCover";
 import { AUDIO_ACCEPT, isAudioFile, safeFileName, uploadWithProgress, friendlyUploadError } from "@/lib/uploadFile";
@@ -59,6 +61,7 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
   const [genre, setGenre] = useState("");
   const [subgenre, setSubgenre] = useState("");
   const [aiDisclosure, setAiDisclosure] = useState<AiDisclosureLevel>("human");
+  const [noAi, setNoAi] = useState(false);
   const [radioOptIn, setRadioOptIn] = useState(false);
   const [rightsAttested, setRightsAttested] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -206,6 +209,7 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
             subgenre: subgenre || null,
             customTag: null,
             aiDisclosure,
+            noAi: noAi && canBeSoulMade(aiDisclosure),
             explicit: song.explicit,
             rightsAttested,
             radioOptIn: radioOptIn && !RADIO_EXCLUDED_GENRES.includes(genre),
@@ -522,6 +526,8 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
             ))}
           </select>
         </div>
+
+        <SoulMadeCheckbox checked={noAi} onChange={setNoAi} aiDisclosure={aiDisclosure} />
 
         {!RADIO_EXCLUDED_GENRES.includes(genre) && (
           <label className="flex items-start gap-2 font-mono text-xs text-paper/70 border border-gold/30 bg-gold/5 rounded-lg px-3 py-2.5">

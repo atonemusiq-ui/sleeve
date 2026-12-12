@@ -96,6 +96,11 @@ const en = {
     album: "Album {price}",
     buyAlbum: "Buy full album",
   },
+  soulMade: {
+    name: "Soul Made",
+    tagline: "No AI",
+    rowTitle: "Soul Made · No AI",
+  },
   badges: {
     ai_assisted: "AI-Assisted",
     ai_generated: "Fully AI-Generated",

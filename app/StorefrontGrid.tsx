@@ -6,6 +6,8 @@ import Link from "next/link";
 import CoverImage from "@/app/CoverImage";
 import { aiDisclosureBadge, isAiMusic, type AiDisclosureLevel } from "@/lib/aiDisclosure";
 import { verificationBadgeLabel } from "@/lib/verification";
+import { isSoulMade } from "@/lib/soulMade";
+import { SoulMadeBadge } from "@/app/SoulMade";
 import { formatReleaseDate, isPreorder } from "@/lib/preorder";
 import { useLang, useT } from "./I18nProvider";
 import { dateLocale } from "@/lib/i18n/config";
@@ -26,6 +28,8 @@ type Track = {
   // Self-declared at upload (UploadForm.tsx) — shown as a plain badge so a
   // listener knows before they hit play, not gated behind anything else.
   explicit?: boolean | null;
+  // "Soul Made" / no AI (lib/soulMade.ts). Optional like the above.
+  no_ai?: boolean | null;
   // Pre-order release date (lib/preorder.ts); absent/null = already out.
   release_at?: string | null;
   artists: {
@@ -127,6 +131,13 @@ export default function StorefrontGrid({
     return tracks.filter((t) => isAiMusic(t.ai_disclosure));
   }, [tracks, q, hideAiRow]);
 
+  // "Soul Made" (lib/soulMade.ts): songs the artist marked as made with no
+  // AI get their own browse row, regardless of genre, same as the AI row.
+  const soulMadeTracks = useMemo(() => {
+    if (q) return [];
+    return tracks.filter((t) => isSoulMade(t));
+  }, [tracks, q]);
+
   const tileProps = {
     startCheckout,
     startAlbumCheckout,
@@ -164,6 +175,9 @@ export default function StorefrontGrid({
         <div>
           {newReleases.length > 0 && (
             <GenreRow title={t("store.newReleases")} tracks={newReleases} {...tileProps} />
+          )}
+          {soulMadeTracks.length > 0 && (
+            <GenreRow title={t("soulMade.rowTitle")} tracks={soulMadeTracks} {...tileProps} />
           )}
           {aiMusicTracks.length > 0 && (
             <GenreRow title={t("store.aiMusic")} tracks={aiMusicTracks} {...tileProps} />
@@ -322,7 +336,7 @@ function TrackTile({
           <p className="text-paper/60 text-sm mt-1">{t("store.unknownArtist")}</p>
         )}
 
-        {(track.genre || track.custom_tag || aiBadge || verifiedBadge || track.explicit) && (
+        {(track.genre || track.custom_tag || aiBadge || verifiedBadge || isSoulMade(track) || track.explicit) && (
           <div className="flex flex-wrap gap-1.5 mt-2">
             {track.genre && (
               <span className="font-mono text-xs px-2 py-0.5 rounded-full border border-paper/20 text-paper/50">
@@ -344,6 +358,7 @@ function TrackTile({
                 ✓ {verifiedBadge}
               </span>
             )}
+            {isSoulMade(track) && <SoulMadeBadge />}
             {track.explicit && (
               <span className="font-mono text-xs px-2 py-0.5 rounded-full border border-rust/50 text-rust">
                 {t("badges.explicit")}

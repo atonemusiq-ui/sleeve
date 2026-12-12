@@ -10,6 +10,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { MAX_CUSTOM_TAG_LENGTH, COVERS_GENRE, subgenresFor, MAX_GENRE_SUGGESTION_LENGTH } from "@/lib/genres";
 import { AI_DISCLOSURE_LEVELS, RIGHTS_ATTESTATION_TEXT, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { SoulMadeCheckbox } from "@/app/SoulMade";
+import { canBeSoulMade } from "@/lib/soulMade";
 import { extractEmbeddedArtwork, type EmbeddedArtwork } from "@/lib/extractEmbeddedArtwork";
 import { DEFAULT_TRACK_COVER_URL } from "@/lib/defaultCover";
 import CollapsibleSection from "@/app/CollapsibleSection";
@@ -82,6 +84,7 @@ export default function UploadForm({
   const [suggestingGenre, setSuggestingGenre] = useState(false);
   const [suggestGenreMessage, setSuggestGenreMessage] = useState<string | null>(null);
   const [aiDisclosure, setAiDisclosure] = useState<AiDisclosureLevel>(isAiArtist ? "ai_generated" : "human");
+  const [noAi, setNoAi] = useState(false);
   const [explicit, setExplicit] = useState(false);
   const [releaseDate, setReleaseDate] = useState("");
   const [radioOptIn, setRadioOptIn] = useState(false);
@@ -286,6 +289,7 @@ export default function UploadForm({
         subgenre: subgenre || null,
         customTag: customTag || null,
         aiDisclosure,
+        noAi: noAi && canBeSoulMade(aiDisclosure),
         explicit,
         rightsAttested,
         radioOptIn: radioOptIn && !RADIO_EXCLUDED_GENRES.includes(genre),
@@ -312,6 +316,7 @@ export default function UploadForm({
       setCustomTag("");
           setLyrics("");
       setAiDisclosure(isAiArtist ? "ai_generated" : "human");
+      setNoAi(false);
       setLabelId(defaultLabelId);
       setExplicit(false);
       setReleaseDate("");
@@ -529,6 +534,10 @@ export default function UploadForm({
           buyers can see it before purchasing.
         </p>
       </div>
+
+      {!isAiArtist && (
+        <SoulMadeCheckbox checked={noAi} onChange={setNoAi} aiDisclosure={aiDisclosure} />
+      )}
 
       <label className="flex items-start gap-2 font-mono text-xs text-paper/70 border border-paper/15 rounded-lg px-3 py-2.5">
         <input

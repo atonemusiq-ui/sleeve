@@ -17,6 +17,8 @@ import { MOODS, PREMIERE_TIERS, PRO_FREE_PREMIERE_EVERY_DAYS, PRO_FREE_PREMIERE_
 import { startRadioPremiere } from "@/app/actions/radioPremiere";
 import { MAX_CUSTOM_TAG_LENGTH, COVERS_GENRE, subgenresFor } from "@/lib/genres";
 import { AI_DISCLOSURE_LEVELS, aiDisclosureBadge, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { SoulMadeBadge, SoulMadeCheckbox } from "@/app/SoulMade";
+import { canBeSoulMade, isSoulMade } from "@/lib/soulMade";
 import { startVerificationCheckout } from "@/app/actions/verification";
 import { VERIFICATION_FEE_CENTS, verificationBadgeLabel } from "@/lib/verification";
 import ContributorManager, { type Contributor } from "./ContributorManager";
@@ -44,6 +46,7 @@ type Track = {
   verification_status: string;
   verification_note: string | null;
   explicit?: boolean | null;
+  no_ai?: boolean | null;
   // Set by an admin (app/admin/moderation/page.tsx's freezeTrack) for a
   // policy violation — the artist also gets a notification when this
   // happens, but it's shown here too so it's impossible to miss.
@@ -146,6 +149,7 @@ function TrackRow({
   const [aiDisclosure, setAiDisclosure] = useState(track.ai_disclosure);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [explicit, setExplicit] = useState(Boolean(track.explicit));
+  const [noAi, setNoAi] = useState(Boolean(track.no_ai));
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [saveStep, setSaveStep] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -300,6 +304,7 @@ function TrackRow({
       formData.set("customTag", customTag);
       formData.set("aiDisclosure", aiDisclosure);
       formData.set("explicit", explicit ? "true" : "false");
+      formData.set("noAi", noAi && canBeSoulMade(aiDisclosure) ? "true" : "false");
       if (coverUrl) formData.set("coverUrl", coverUrl);
       if (audioPath) {
         formData.set("audioPath", audioPath);
@@ -427,6 +432,8 @@ function TrackRow({
           </select>
         </div>
 
+        <SoulMadeCheckbox checked={noAi} onChange={setNoAi} aiDisclosure={aiDisclosure} />
+
         <div>
           <label className="block font-mono text-xs text-paper/60 mb-1">
             Replace cover art (optional)
@@ -498,6 +505,7 @@ function TrackRow({
               setCoverFile(null);
               setAudioFile(null);
               setExplicit(Boolean(track.explicit));
+              setNoAi(Boolean(track.no_ai));
             }}
             disabled={busy}
             className="font-mono text-xs px-3 py-1.5 rounded border border-paper/20 hover:bg-paper/10"
@@ -627,6 +635,7 @@ function TrackRow({
         track.custom_tag ||
         aiDisclosureBadge(track.ai_disclosure) ||
         verificationBadgeLabel(track.verification_status) ||
+        isSoulMade(track) ||
         track.explicit) && (
         <div className="flex flex-wrap gap-1.5">
           {track.genre && (
@@ -649,6 +658,7 @@ function TrackRow({
               ✓ {verificationBadgeLabel(track.verification_status)}
             </span>
           )}
+          {isSoulMade(track) && <SoulMadeBadge />}
           {track.explicit && (
             <span className="font-mono text-xs px-2 py-0.5 rounded-full border border-rust/50 text-rust">
               Explicit

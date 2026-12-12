@@ -5,6 +5,11 @@ import TrackAudio, { UnlessOwned } from "@/app/TrackAudio";
 import Link from "next/link";
 import CoverImage from "@/app/CoverImage";
 import { aiDisclosureBadge, isAiMusic, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { isSoulMade, SOUL_MADE_NAME } from "@/lib/soulMade";
+import { SoulMadeBadge } from "@/app/SoulMade";
+
+// Value for the Soul Made spot in the genre dropdown (not a real genre).
+const SOUL_MADE_GENRE_FILTER = "__soul_made__";
 
 type Track = {
   id: string;
@@ -16,6 +21,7 @@ type Track = {
   custom_tag: string | null;
   ai_disclosure: AiDisclosureLevel;
   explicit?: boolean | null;
+  no_ai?: boolean | null;
   artists: { id: string; profiles: { display_name: string } | null } | null;
   // Why the Fyby Engine picked it (For You only), e.g. "Because you like Jazz".
   reason?: string;
@@ -54,7 +60,11 @@ export default function DiscoverTabs({
 
   const filteredRecency = useMemo(() => {
     return recencyTracks.filter((t) => {
-      if (genreFilter && t.genre !== genreFilter) return false;
+      // "Soul Made" sits in the genre list as its own spot but works across
+      // every genre: it shows songs the artist marked as made with no AI.
+      if (genreFilter === SOUL_MADE_GENRE_FILTER) {
+        if (!isSoulMade(t)) return false;
+      } else if (genreFilter && t.genre !== genreFilter) return false;
       if (aiFilter === "human" && isAiMusic(t.ai_disclosure)) return false;
       if (aiFilter === "ai" && !isAiMusic(t.ai_disclosure)) return false;
       return true;
@@ -91,6 +101,7 @@ export default function DiscoverTabs({
             className="bg-paper/5 border border-paper/20 rounded px-2 py-1.5 text-paper font-mono text-xs"
           >
             <option value="">All genres</option>
+            <option value={SOUL_MADE_GENRE_FILTER}>✦ {SOUL_MADE_NAME} · No AI</option>
             {allGenres.map((g) => (
               <option key={g} value={g}>
                 {g}
@@ -254,7 +265,7 @@ function DiscoverTile({
           <p className="text-paper/60 text-sm mt-1">Unknown artist</p>
         )}
 
-        {(track.genre || track.custom_tag || aiBadge || track.explicit) && (
+        {(track.genre || track.custom_tag || aiBadge || isSoulMade(track) || track.explicit) && (
           <div className="flex flex-wrap gap-1.5 mt-2">
             {track.genre && (
               <span className="font-mono text-xs px-2 py-0.5 rounded-full border border-paper/20 text-paper/50">
@@ -271,6 +282,7 @@ function DiscoverTile({
                 {aiBadge}
               </span>
             )}
+            {isSoulMade(track) && <SoulMadeBadge />}
             {track.explicit && (
               <span className="font-mono text-xs px-2 py-0.5 rounded-full border border-rust/50 text-rust">
                 Explicit

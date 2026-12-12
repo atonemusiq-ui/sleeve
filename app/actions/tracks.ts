@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { isAllowedTrackPrice, trackPriceError } from "@/lib/trackPricing";
 import { isValidGenre, isValidSubgenre, MAX_CUSTOM_TAG_LENGTH } from "@/lib/genres";
 import { isAiDisclosureLevel, type AiDisclosureLevel } from "@/lib/aiDisclosure";
+import { canBeSoulMade, SOUL_MADE_NAME } from "@/lib/soulMade";
 import { isValidMood, RADIO_EXCLUDED_GENRES } from "@/lib/radio";
 import { REMOVED_BY_ARTIST, isRemovedByArtist } from "@/lib/trackRemoval";
 import { findDuplicateTrack } from "@/lib/fingerprint/check-duplicate";
@@ -31,6 +32,9 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
   // leave the column alone rather than clearing it).
   const explicitRaw = formData.get("explicit");
   const explicit = explicitRaw === null ? undefined : explicitRaw === "true";
+  // "Soul Made" / no AI (lib/soulMade.ts) — same "only when sent" rule.
+  const noAiRaw = formData.get("noAi");
+  const noAi = noAiRaw === null ? undefined : noAiRaw === "true";
   // Replacement audio: the browser has already uploaded the new file to the
   // private track-audio bucket (and a new preview clip), same as UploadForm.
   const newAudioPath = (formData.get("audioPath") as string) || null;
@@ -55,6 +59,9 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
   }
   if (!isAiDisclosureLevel(aiDisclosure)) {
     return { error: "Please answer the AI disclosure question." };
+  }
+  if (noAi && !canBeSoulMade(aiDisclosure)) {
+    return { error: `${SOUL_MADE_NAME} is only for songs made with no AI. Change the AI answer to "No" or untick ${SOUL_MADE_NAME}.` };
   }
 
   const supabase = createClient();
@@ -86,6 +93,7 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
     custom_tag: string | null;
     ai_disclosure: AiDisclosureLevel;
     explicit?: boolean;
+    no_ai?: boolean;
   } = {
     title,
     price_cents: priceCents,
@@ -96,6 +104,9 @@ export async function updateTrack(formData: FormData): Promise<TrackActionResult
   };
   if (coverUrl) updatePayload.cover_url = coverUrl;
   if (explicit !== undefined) updatePayload.explicit = explicit;
+  // Any AI answer clears Soul Made, even from a client that didn't send it.
+  if (noAi !== undefined) updatePayload.no_ai = noAi;
+  else if (!canBeSoulMade(aiDisclosure)) updatePayload.no_ai = false;
 
   // Replacing the song file. audio_path/fingerprint columns are hidden from
   // the browser roles (supabase/security_hide_track_columns.sql), so this

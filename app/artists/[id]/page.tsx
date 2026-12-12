@@ -3,6 +3,8 @@ import { UnlessOwned } from "@/app/TrackAudio";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { tracksNeedingCoverCredit } from "@/lib/coverCompliance";
 import { aiDisclosureBadge } from "@/lib/aiDisclosure";
+import { isSoulMade } from "@/lib/soulMade";
+import { SoulMadeBadge } from "@/app/SoulMade";
 import { isUuid } from "@/lib/uuid";
 import Link from "next/link";
 import CoverImage from "@/app/CoverImage";
@@ -113,7 +115,7 @@ export default async function ArtistPage({
   const { data: tracks } = await supabase
     .from("tracks")
     .select(
-      "id, title, price_cents, cover_url, preview_url, created_at, frozen, genre, custom_tag, ai_disclosure, explicit, lyrics, release_at, license_enabled, license_beat_cents, license_standard_cents, license_commercial_cents, vinyl_url"
+      "id, title, price_cents, cover_url, preview_url, created_at, frozen, genre, custom_tag, ai_disclosure, no_ai, explicit, lyrics, release_at, license_enabled, license_beat_cents, license_standard_cents, license_commercial_cents, vinyl_url"
     )
     // A frozen track (app/admin/moderation/page.tsx's freezeTrack) is hidden
     // here for everyone, owner included — the artist already sees why in
@@ -639,6 +641,7 @@ export default async function ArtistPage({
                           {t(`badges.${track.ai_disclosure}`)}
                         </span>
                       )}
+                      {isSoulMade(track as any) && <SoulMadeBadge className="!text-[11px]" />}
                       {(track as any).explicit && (
                         <span className="font-mono text-[11px] px-2 py-0.5 rounded-full border border-rust/50 text-rust">
                           {t("badges.explicit")}

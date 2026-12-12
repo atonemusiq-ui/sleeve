@@ -99,6 +99,11 @@ const es: Messages = {
     album: "Álbum {price}",
     buyAlbum: "Comprar álbum completo",
   },
+  soulMade: {
+    name: "Soul Made",
+    tagline: "Sin IA",
+    rowTitle: "Soul Made · Sin IA",
+  },
   badges: {
     ai_assisted: "Asistida por IA",
     ai_generated: "Generada por IA",
