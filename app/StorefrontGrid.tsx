@@ -296,9 +296,9 @@ function TrackTile({
   return (
     <div className="h-full border border-paper/15 rounded-lg p-5 bg-paper/5 flex flex-col justify-between">
       <div>
-        <div className="w-full aspect-square rounded bg-paper/10 overflow-hidden mb-4">
+        <div className="w-36 h-36 mx-auto rounded bg-paper/10 overflow-hidden mb-4">
           {track.cover_url ? (
-            <CoverImage src={track.cover_url} sizes="(max-width: 640px) 100vw, 256px" />
+            <CoverImage src={track.cover_url} sizes="144px" />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-paper/30 text-3xl">
               ♪
