@@ -250,7 +250,8 @@ export default async function StorefrontPage() {
       {/* Hero, "How it works", and the trust footer are the marketing case
           for signing up — shown only to logged-out visitors. Logged-in
           users (fans and artists alike) go straight to browsing below. */}
-      {/* Live "songs sold on Fyby" counter, for everyone. */}
+      {/* Live "songs sold on Fyby" counter, with a smaller "songs uploaded
+          by N artists" badge under it, for everyone. */}
       <SalesCounter />
 
       {!user && <HeroSection />}

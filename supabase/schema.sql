@@ -1938,3 +1938,29 @@ $$;
 
 revoke execute on function public.songs_sold_count() from public;
 grant execute on function public.songs_sold_count() to anon, authenticated;
+
+-- ============================================================================
+-- Homepage upload counter (app/SalesCounter.tsx, under the sales badge):
+-- how many songs are live on Fyby and how many artists uploaded them. Uses
+-- the same rules as the storefront (app/page.tsx): the artist's page is
+-- active and the track isn't frozen/removed. Public, but returns only totals.
+-- ============================================================================
+create or replace function public.songs_uploaded_stats()
+returns json
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select json_build_object(
+    'songs', count(*)::integer,
+    'artists', count(distinct t.artist_id)::integer
+  )
+  from tracks t
+  join artists a on a.id = t.artist_id
+  where a.is_active = true
+    and t.frozen = false;
+$$;
+
+revoke execute on function public.songs_uploaded_stats() from public;
+grant execute on function public.songs_uploaded_stats() to anon, authenticated;
