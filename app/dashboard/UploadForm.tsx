@@ -12,6 +12,9 @@ import { AI_DISCLOSURE_LEVELS, RIGHTS_ATTESTATION_TEXT, type AiDisclosureLevel }
 import { extractEmbeddedArtwork, type EmbeddedArtwork } from "@/lib/extractEmbeddedArtwork";
 import { DEFAULT_TRACK_COVER_URL } from "@/lib/defaultCover";
 import CollapsibleSection from "@/app/CollapsibleSection";
+import SongwriterFields from "./SongwriterFields";
+import { blankRights, cleanSongRights, type SongRightsInput } from "@/lib/songRights";
+import { licenseFileError, uploadLicense } from "@/lib/uploadLicense";
 import { MOODS, RADIO_OPT_IN_TEXT, RADIO_EXCLUDED_GENRES } from "@/lib/radio";
 import { AUDIO_ACCEPT, isAudioFile, safeFileName, uploadWithProgress, friendlyUploadError } from "@/lib/uploadFile";
 
@@ -86,6 +89,8 @@ export default function UploadForm({
   const [radioOptIn, setRadioOptIn] = useState(false);
   const [mood, setMood] = useState("");
   const [rightsAttested, setRightsAttested] = useState(false);
+  const [rights, setRights] = useState<SongRightsInput>(blankRights);
+  const [licenseFile, setLicenseFile] = useState<File | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [useProfilePhoto, setUseProfilePhoto] = useState(false);
@@ -109,6 +114,19 @@ export default function UploadForm({
   function handleGenreChange(value: string) {
     setGenre(value);
     setSubgenre(""); // last genre's subgenre almost never applies to the new one
+    // Keep the genre and "Who wrote this song?" in step on covers.
+    if (value === COVERS_GENRE) setRights((r) => ({ ...r, writing: "cover" }));
+    else setRights((r) => (r.writing === "cover" ? { ...r, writing: "" } : r));
+  }
+
+  function handleRightsChange(next: SongRightsInput) {
+    if (next.writing === "cover" && genre !== COVERS_GENRE) {
+      setGenre(COVERS_GENRE);
+      setSubgenre("");
+    } else if (next.writing !== "cover" && genre === COVERS_GENRE) {
+      setGenre("");
+    }
+    setRights(next);
   }
 
   async function handleSuggestGenre() {
@@ -191,6 +209,13 @@ export default function UploadForm({
       return;
     }
 
+    const checkedRights = cleanSongRights(rights, { aiGenerated: aiDisclosure === "ai_generated" });
+    const rightsProblem = "error" in checkedRights ? checkedRights.error : licenseFileError(licenseFile);
+    if (rightsProblem) {
+      setError(rightsProblem);
+      return;
+    }
+
     setUploading(true);
     const supabase = createClient();
     // Set once the song is live, so the form keeps its "Uploaded!" status
@@ -268,6 +293,12 @@ export default function UploadForm({
         coverUrl = profilePhotoUrl;
       }
 
+      let licensePath: string | null = null;
+      if (licenseFile) {
+        setUploadStep("Uploading your license");
+        licensePath = await uploadLicense(supabase, artistId, licenseFile);
+      }
+
       setUploadStep("Publishing");
       // The actual `tracks` row insert happens server-side in publishTrack()
       // so the duplicate-fingerprint check can't be bypassed by a client
@@ -292,6 +323,7 @@ export default function UploadForm({
             lyrics: lyrics.trim() || null,
         releaseDate: releaseDate || null,
         labelId: labelId || null,
+        rights: { ...rights, licensePath },
       });
 
       if (result.status === "error") {
@@ -317,6 +349,8 @@ export default function UploadForm({
       setRadioOptIn(false);
       setMood("");
       setRightsAttested(false);
+      setRights(blankRights());
+      setLicenseFile(null);
       setAudioFile(null);
       setCoverFile(null);
       setUseProfilePhoto(false);
@@ -603,6 +637,15 @@ export default function UploadForm({
           </label>
         )}
       </div>
+
+      <SongwriterFields
+        value={rights}
+        onChange={handleRightsChange}
+        licenseFile={licenseFile}
+        onLicenseFile={setLicenseFile}
+        aiGenerated={aiDisclosure === "ai_generated"}
+        disabled={uploading}
+      />
 
       <label className="flex items-start gap-2 font-mono text-xs text-paper/70">
         <input

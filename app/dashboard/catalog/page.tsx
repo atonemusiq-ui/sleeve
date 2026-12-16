@@ -6,7 +6,8 @@ import Link from "next/link";
 import TrackList from "../TrackList";
 import VideoPremiereSection from "../VideoPremiereSection";
 import type { Contributor } from "../ContributorManager";
-import { GENRES } from "@/lib/genres";
+import { COVERS_GENRE, GENRES } from "@/lib/genres";
+import { blankRights, type SongRightsInput } from "@/lib/songRights";
 
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
 
@@ -119,6 +120,62 @@ export default async function CatalogPage({
     const list = contributorsByTrack[c.track_id] ?? [];
     list.push({ ...c, owedCents: owedByContributor.get(c.id) ?? 0 });
     contributorsByTrack[c.track_id] = list;
+  }
+
+  // Songwriters per track (lib/songRights.ts), read with the artist's own
+  // session; RLS limits both tables to their own songs.
+  const [{ data: rightsRows }, { data: writerRows }] = trackIds.length
+    ? await Promise.all([
+        supabase
+          .from("track_rights")
+          .select("track_id, song_type, has_samples, isrc, iswc, license_path, split_version, status")
+          .in("track_id", trackIds),
+        supabase
+          .from("track_writers")
+          .select("track_id, split_version, legal_name, email, is_artist, share_percent, pro, ipi, publisher")
+          .in("track_id", trackIds)
+          .order("is_artist", { ascending: false })
+          .order("legal_name"),
+      ])
+    : [{ data: [] as any[] }, { data: [] as any[] }];
+
+  function rightsFor(track: { id: string; genre: string | null }): { rightsStatus: string; rights: SongRightsInput } {
+    const row = (rightsRows ?? []).find((r) => r.track_id === track.id);
+    const rights = blankRights();
+    if (!row) {
+      return { rightsStatus: "draft", rights: track.genre === COVERS_GENRE ? { ...rights, writing: "cover" } : rights };
+    }
+    const writers = (writerRows ?? [])
+      .filter((w) => w.track_id === track.id && w.split_version === row.split_version)
+      .map((w) => ({
+        legalName: w.legal_name,
+        email: w.email ?? "",
+        isArtist: w.is_artist,
+        sharePercent: String(Number(w.share_percent)),
+        pro: w.pro ?? "",
+        ipi: w.ipi ?? "",
+        publisher: w.publisher ?? "",
+      }));
+    return {
+      rightsStatus: row.status,
+      rights: {
+        writing:
+          row.song_type !== "original"
+            ? row.song_type
+            : writers.length === 0
+              ? track.genre === COVERS_GENRE
+                ? "cover"
+                : ""
+              : writers.length === 1 && writers[0].isArtist
+                ? "solo"
+                : "cowritten",
+        writers: writers.length > 0 ? writers : rights.writers,
+        hasSamples: row.has_samples,
+        isrc: row.isrc ?? "",
+        iswc: row.iswc ?? "",
+        licensePath: row.license_path,
+      },
+    };
   }
 
   // Phase 10: active (or queued) Radio Premieres per track, for the
@@ -257,7 +314,7 @@ export default async function CatalogPage({
 
       {artist?.id && (
         <TrackList
-          tracks={tracksWithPlayUrls}
+          tracks={tracksWithPlayUrls.map((track) => ({ ...track, ...rightsFor(track) }))}
           artistId={artist.id}
           contributorsByTrack={contributorsByTrack}
           allGenres={allGenres}

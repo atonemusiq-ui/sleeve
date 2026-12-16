@@ -19,6 +19,8 @@ import { AI_DISCLOSURE_LEVELS, aiDisclosureBadge, type AiDisclosureLevel } from 
 import { startVerificationCheckout } from "@/app/actions/verification";
 import { VERIFICATION_FEE_CENTS, verificationBadgeLabel } from "@/lib/verification";
 import ContributorManager, { type Contributor } from "./ContributorManager";
+import SongwritersPanel from "./SongwritersPanel";
+import type { SongRightsInput } from "@/lib/songRights";
 import ShareSnippetPanel from "./ShareSnippetPanel";
 import LicenseSettings from "./LicenseSettings";
 import VinylLinkSettings from "./VinylLinkSettings";
@@ -60,6 +62,9 @@ type Track = {
   mood?: string | null;
   // "Get it on Vinyl" link-out (lib/vinyl.ts).
   vinyl_url?: string | null;
+  // Who wrote it (lib/songRights.ts).
+  rightsStatus: string;
+  rights: SongRightsInput;
 };
 
 export default function TrackList({
@@ -806,6 +811,14 @@ function TrackRow({
       )}
 
       {vinylEnabled && <VinylLinkSettings trackId={track.id} vinylUrl={track.vinyl_url ?? null} />}
+
+      <SongwritersPanel
+        trackId={track.id}
+        artistId={artistId}
+        status={track.rightsStatus}
+        initial={track.rights}
+        aiGenerated={track.ai_disclosure === "ai_generated"}
+      />
 
       <ContributorManager trackId={track.id} contributors={contributors} />
     </div>

@@ -13,6 +13,9 @@ import { revalidatePath } from "next/cache";
 import { sendNewReleaseEmails } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
 import { managingLink, isLabelMember } from "@/lib/labels";
+import { COVERS_GENRE } from "@/lib/genres";
+import { cleanSongRights, type CleanSongRights, type SongRightsInput } from "@/lib/songRights";
+import { saveSongRights } from "@/lib/songRightsServer";
 
 export type PublishTrackInput = {
   artistId: string;
@@ -43,6 +46,10 @@ export type PublishTrackInput = {
   // Fyby Label Accounts: release this song under one of the uploader's
   // labels (tracks.label_id). Blank = no label.
   labelId?: string | null;
+  // Who wrote the song (lib/songRights.ts). Missing only from a page that was
+  // already open when this step shipped; the song is then saved without
+  // writers, to be filled in from the Catalog.
+  rights?: SongRightsInput | null;
 };
 
 export type PublishTrackResult =
@@ -160,6 +167,27 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
     return { status: "error", message: release.error };
   }
 
+  let rights: CleanSongRights | null = null;
+  if (input.rights) {
+    const checked = cleanSongRights(input.rights, { aiGenerated: input.aiDisclosure === "ai_generated" });
+    if ("error" in checked) return { status: "error", message: checked.error };
+    rights = checked.rights;
+    // The Covers genre is what keeps covers off the radio and off sale until
+    // the original writers are credited (lib/coverCompliance.ts).
+    if ((rights.songType === "cover") !== (input.genre === COVERS_GENRE)) {
+      return {
+        status: "error",
+        message:
+          rights.songType === "cover"
+            ? `Choose the ${COVERS_GENRE} genre for a cover song.`
+            : `You chose the ${COVERS_GENRE} genre. Mark the song as a cover under "Who wrote this song?", or pick another genre.`,
+      };
+    }
+    if (rights.licensePath && (!rights.licensePath.startsWith(`${input.artistId}/`) || rights.licensePath.includes(".."))) {
+      return { status: "error", message: "That license file isn't in this artist's folder." };
+    }
+  }
+
   const match = await findDuplicateTrack(admin, input.fingerprint);
   if (match) {
     await admin.from("flagged_uploads").insert({
@@ -203,6 +231,16 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
   if (error) {
     return { status: "error", message: `Saving track failed: ${error.message}` };
   }
+
+  // The song is already live, so a problem here never undoes the upload: the
+  // Catalog shows its songwriters as missing and the artist can add them.
+  const savedRights = await saveSongRights(admin, {
+    trackId: inserted.id,
+    userId: user.id,
+    artistId: input.artistId,
+    rights,
+  });
+  if (savedRights.error) console.error("Saving song rights failed:", savedRights.error);
 
   // The label's default share of this artist's payout, added as an automatic
   // contributor split (paid by the Stripe webhook like any contributor).

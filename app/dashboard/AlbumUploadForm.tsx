@@ -7,6 +7,9 @@ import { generatePreviewClip } from "@/lib/generatePreviewClip";
 import { generateAudioFingerprint } from "@/lib/fingerprint/generateFingerprint";
 import { publishTrack, finishAlbumUpload } from "@/app/actions/upload";
 import CollapsibleSection from "@/app/CollapsibleSection";
+import SongwriterFields from "./SongwriterFields";
+import { blankRights, cleanSongRights, type SongRightsInput } from "@/lib/songRights";
+import { licenseFileError, uploadLicense } from "@/lib/uploadLicense";
 import { COVERS_GENRE, subgenresFor } from "@/lib/genres";
 import { AI_DISCLOSURE_LEVELS, RIGHTS_ATTESTATION_TEXT, type AiDisclosureLevel } from "@/lib/aiDisclosure";
 import { RADIO_OPT_IN_TEXT, RADIO_EXCLUDED_GENRES } from "@/lib/radio";
@@ -60,6 +63,8 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
   const [aiDisclosure, setAiDisclosure] = useState<AiDisclosureLevel>("human");
   const [radioOptIn, setRadioOptIn] = useState(false);
   const [rightsAttested, setRightsAttested] = useState(false);
+  const [rights, setRights] = useState<SongRightsInput>(blankRights);
+  const [licenseFile, setLicenseFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [songs, setSongs] = useState<AlbumSong[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -77,6 +82,24 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
   const albumPriceCents = Math.round(parseFloat(albumPriceValue) * 100);
   const separately = songs.length * songPriceCents;
   const savings = separately - albumPriceCents;
+
+  // Keep the genre and "Who wrote these songs?" in step on covers.
+  function handleGenreChange(next: string) {
+    setGenre(next);
+    setSubgenre("");
+    if (next === COVERS_GENRE) setRights((r) => ({ ...r, writing: "cover" }));
+    else setRights((r) => (r.writing === "cover" ? { ...r, writing: "" } : r));
+  }
+
+  function handleRightsChange(next: SongRightsInput) {
+    if (next.writing === "cover" && genre !== COVERS_GENRE) {
+      setGenre(COVERS_GENRE);
+      setSubgenre("");
+    } else if (next.writing !== "cover" && genre === COVERS_GENRE) {
+      setGenre("");
+    }
+    setRights(next);
+  }
 
   function addFiles(list: FileList | File[] | null) {
     if (!list) return;
@@ -141,6 +164,10 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
     }
     if (!rightsAttested) return setError("Please confirm you own the rights to these songs before releasing.");
 
+    const checkedRights = cleanSongRights(rights, { aiGenerated: aiDisclosure === "ai_generated" });
+    const rightsProblem = "error" in checkedRights ? checkedRights.error : licenseFileError(licenseFile);
+    if (rightsProblem) return setError(rightsProblem);
+
     setUploading(true);
     const supabase = createClient();
     const released: string[] = [];
@@ -156,6 +183,12 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
         const { error: coverError } = await supabase.storage.from("track-covers").upload(coverPath, coverFile);
         if (coverError) throw new Error(`Cover upload failed: ${friendlyUploadError(0, coverError.message)}`);
         coverUrl = supabase.storage.from("track-covers").getPublicUrl(coverPath).data.publicUrl;
+      }
+
+      let licensePath: string | null = null;
+      if (licenseFile) {
+        setStatus("Uploading your license");
+        licensePath = await uploadLicense(supabase, artistId, licenseFile);
       }
 
       for (let i = 0; i < songs.length; i++) {
@@ -212,6 +245,7 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
             lyrics: null,
             releaseDate: null,
             notifyFans: false,
+            rights: { ...rights, licensePath },
           });
 
           if (result.status === "published") {
@@ -464,10 +498,7 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
           <label className="block font-mono text-xs text-paper/60 mb-1">Genre (optional, applies to every song)</label>
           <select
             value={genre}
-            onChange={(e) => {
-              setGenre(e.target.value);
-              setSubgenre("");
-            }}
+            onChange={(e) => handleGenreChange(e.target.value)}
             className="w-full bg-paper/5 border border-paper/20 rounded px-3 py-2 text-paper font-mono"
           >
             <option value="" className="bg-ink text-paper">
@@ -536,6 +567,16 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
             </span>
           </label>
         )}
+
+        <SongwriterFields
+          album
+          value={rights}
+          onChange={handleRightsChange}
+          licenseFile={licenseFile}
+          onLicenseFile={setLicenseFile}
+          aiGenerated={aiDisclosure === "ai_generated"}
+          disabled={uploading}
+        />
 
         <label className="flex items-start gap-2 font-mono text-xs text-paper/70">
           <input
