@@ -474,6 +474,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true });
     }
 
+    // Same for artist plans (app/actions/plans.ts) and Super Fan
+    // subscriptions (app/actions/superfan.ts): the subscriptions webhook
+    // records both. Acknowledge them here, or they fall through to the
+    // track/album branch below and Stripe gets a 400 and keeps retrying.
+    if (
+      session.metadata?.type === "artist_plan_subscription" ||
+      session.metadata?.type === "superfan_subscription"
+    ) {
+      return NextResponse.json({ received: true });
+    }
+
     // The bio video feature (app/actions/video.ts's startVideoUnlockCheckout)
     // is a flat Fyby platform fee, not a fan purchase — no track/album, no
     // artist payout transfer, just unlocking a tier on the artist's own row.

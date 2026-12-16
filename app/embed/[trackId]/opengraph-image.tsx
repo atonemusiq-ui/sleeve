@@ -32,7 +32,11 @@ export default async function Image({ params }: { params: { trackId: string } })
 
   const title = track?.title ?? "A song on Fyby";
   const artistName = (track as any)?.artists?.profiles?.display_name ?? "an independent artist";
-  const coverUrl = track?.cover_url ?? null;
+  // Tracks without their own art store the relative default cover
+  // (lib/defaultCover.ts). ImageResponse only accepts absolute URLs, so those
+  // fall back to the plain panel below instead of failing the whole image.
+  const storedCoverUrl = track?.cover_url ?? null;
+  const coverUrl = storedCoverUrl && /^https?:\/\//.test(storedCoverUrl) ? storedCoverUrl : null;
 
   return new ImageResponse(
     (
