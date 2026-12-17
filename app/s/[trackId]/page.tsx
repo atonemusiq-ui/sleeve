@@ -10,7 +10,7 @@ import TrackAudio, { UnlessOwned } from "@/app/TrackAudio";
 
 // The "share a snippet" page. A fan who bought a song taps Share in their
 // Library (app/library/ShareSnippetButton.tsx) and sends this link to a
-// friend; the friend hears the 15-second preview and can buy the song right
+// friend; the friend hears the 30-second preview (starting just before the hook) and can buy the song right
 // here. ?ref=<fan id> credits the sharer through the existing referral
 // system (BuyTrackForm -> app/actions/checkout.ts re-validates it).
 

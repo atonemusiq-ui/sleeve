@@ -228,6 +228,48 @@ function publicPathIn(bucket: string, url: string | null | undefined): string | 
   return at === -1 ? null : decodeURIComponent(url.slice(at + marker.length));
 }
 
+// "Update snippet" in the catalog's Share panel (ShareSnippetPanel.tsx):
+// the browser has re-made the preview from the artist's own song (30
+// seconds, starting just before the hook) and uploaded it to the public
+// track-previews bucket; this points the track at it and deletes the old one.
+export async function replacePreview(trackId: string, previewUrl: string): Promise<TrackActionResult> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Not logged in." };
+
+  const { data: track } = await supabase.from("tracks").select("artist_id").eq("id", trackId).maybeSingle();
+  if (!track) return { error: "Track not found." };
+  const { data: artist } = await supabase
+    .from("artists")
+    .select("id")
+    .eq("id", track.artist_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!artist) return { error: "That track doesn't belong to your account." };
+
+  const newPath = publicPathIn("track-previews", previewUrl);
+  if (!newPath || !newPath.startsWith(`${artist.id}/`) || newPath.includes("..")) {
+    return { error: "That preview isn't in your account's folder." };
+  }
+
+  const admin = createServiceRoleClient();
+  const { data: current } = await admin.from("tracks").select("preview_url").eq("id", trackId).maybeSingle();
+  const { error } = await admin.from("tracks").update({ preview_url: previewUrl }).eq("id", trackId);
+  if (error) return { error: `Saving the new snippet failed: ${error.message}` };
+
+  const oldPath = publicPathIn("track-previews", current?.preview_url);
+  if (oldPath && oldPath !== newPath) await admin.storage.from("track-previews").remove([oldPath]);
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/catalog");
+  revalidatePath(`/artists/${artist.id}`);
+  revalidatePath(`/s/${trackId}`);
+  revalidatePath("/");
+  return {};
+}
+
 // An artist removing one of their own songs (the Remove button in their
 // catalog, TrackList.tsx, and on their own artist page).
 //   - Never bought, licensed or premiered: deleted for good, files included.

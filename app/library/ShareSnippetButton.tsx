@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 // "Share a snippet" for a song in the fan's Library: sends a link to
-// app/s/[trackId] (the 15-second preview plus a Buy button). ?ref= credits
+// app/s/[trackId] (the 30-second preview plus a Buy button). ?ref= credits
 // this fan through Fyby's referral system. Uses the phone's share sheet
 // (Messages, Instagram, WhatsApp...) and falls back to copying the link.
 export default function ShareSnippetButton({

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 // One shared player for every public track listing (storefront, AI Music,
 // discover, featured, artist pages). Anyone who has bought the song — or
 // licensed it — hears the full song through /api/stream/[trackId], which
-// re-checks the purchase server-side; everyone else hears the 15-second
+// re-checks the purchase server-side; everyone else hears the 30-second
 // preview clip. Before this, those listings always played the preview, so a
 // buyer only got the full song on the separate Library page.
 

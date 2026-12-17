@@ -693,13 +693,13 @@ export async function sendArtistSetupGuideEmail({
     ${step(
       3,
       "Your Music Library: release your first song",
-      "Open <strong>Your Music Library</strong> and upload a song (WAV, MP3, M4A, AIFF or FLAC, up to 50 MB). Add cover art, pick a price ($3, $4 or $5), choose a genre, and mark it Explicit if needed. Fyby makes a free 15-second preview automatically so fans can listen before they buy. You can also group songs into albums here.",
+      "Open <strong>Your Music Library</strong> and upload a song (WAV, MP3, M4A, AIFF or FLAC, up to 50 MB). Add cover art, pick a price ($3, $4 or $5), choose a genre, and mark it Explicit if needed. Fyby makes a free 30-second preview that starts right before the hook so fans can listen before they buy. You can also group songs into albums here.",
       { label: "Release a song", href: library }
     )}
     ${step(
       4,
       "Splits: add your producers and writers",
-      "In your <strong>catalog</strong>, open a song and add everyone who worked on it with their percentage. Fyby pays each person their share automatically on every sale. Nobody has to chase anybody. In the same place you can turn on <strong>beat &amp; sync licensing</strong> so creators can pay to use your song in their videos and projects, and make a <strong>share snippet</strong>: a preview link and a 15-second video for social media.",
+      "In your <strong>catalog</strong>, open a song and add everyone who worked on it with their percentage. Fyby pays each person their share automatically on every sale. Nobody has to chase anybody. In the same place you can turn on <strong>beat &amp; sync licensing</strong> so creators can pay to use your song in their videos and projects, and make a <strong>share snippet</strong>: a preview link and a 30-second video for social media.",
       { label: "Open your catalog", href: catalog }
     )}
     ${step(

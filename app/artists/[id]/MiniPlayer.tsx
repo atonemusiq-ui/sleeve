@@ -46,7 +46,7 @@ export default function MiniPlayer() {
           </div>
         </div>
         <span className="hidden sm:inline font-mono text-[11px] text-paper/60 flex-shrink-0">
-          {now.full ? "Full song" : "15-sec preview"}
+          {now.full ? "Full song" : "30-sec preview"}
         </span>
         <button
           type="button"

@@ -18,7 +18,7 @@ const NEW_TAB = "New on Fyby";
 
 // The artists directory: search, genre chips, and round artist tiles in the
 // style of a music app. Artists with songs sit in "Popular on Fyby" with a
-// hover play button (15-second preview through the shared MiniPlayer);
+// hover play button (30-second preview through the shared MiniPlayer);
 // artists still getting ready sit in "New on Fyby".
 export default function ArtistsDirectory({ artists }: { artists: DirectoryArtist[] }) {
   const [query, setQuery] = useState("");

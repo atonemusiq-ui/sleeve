@@ -559,7 +559,7 @@ export default async function ArtistPage({
           <div className="flex items-baseline justify-between mb-2.5">
             <h2 className="m-0 font-display font-semibold text-[26px]">Songs</h2>
             {hasTracks && (
-              <span className="font-mono text-xs text-paper/60">Tap a song to hear 15 seconds</span>
+              <span className="font-mono text-xs text-paper/60">Tap a song to hear 30 seconds</span>
             )}
           </div>
 

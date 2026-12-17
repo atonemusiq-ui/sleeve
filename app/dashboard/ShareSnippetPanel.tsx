@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PREVIEW_SECONDS } from "@/lib/findHook";
+import { generatePreviewClip } from "@/lib/generatePreviewClip";
+import { createClient } from "@/lib/supabase/client";
+import { replacePreview } from "@/app/actions/tracks";
 
 // "Share snippet" for a song in the Artist Studio catalog (TrackList.tsx).
 //
-// 1. A link to app/s/[trackId]: the 15-second preview plus a Buy button,
+// 1. A link to app/s/[trackId]: the 30-second preview plus a Buy button,
 //    with a ready-to-paste caption.
-// 2. A 15-second vertical video (1080x1920) made right here in the browser:
+// 2. A 30-second vertical video (1080x1920) made right here in the browser:
 //    the cover art, title and artist over the preview clip, with "get the
 //    full song on Fyby" at the bottom. Instagram, TikTok and Snapchat don't
 //    take a bare audio file or make links in posts clickable, so the video
@@ -14,12 +19,12 @@ import { useEffect, useRef, useState } from "react";
 //    sticker. Nobody has to post the whole song.
 //
 // The video is recorded in real time (canvas + Web Audio -> MediaRecorder),
-// so making one takes about 15 seconds. Nothing is uploaded anywhere.
+// so making one takes about 30 seconds. Nothing is uploaded anywhere.
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const FPS = 30;
-const MAX_SECONDS = 15;
+const MAX_SECONDS = PREVIEW_SECONDS;
 
 // MP4 first: Instagram won't take WebM. Safari and recent Chrome can record
 // MP4; older Chrome/Firefox fall back to WebM (fine for TikTok).
@@ -190,13 +195,22 @@ export default function ShareSnippetPanel({
   artistName,
   coverUrl,
   previewUrl,
+  artistId,
+  playUrl,
 }: {
   trackId: string;
   title: string;
   artistName: string;
   coverUrl: string | null;
   previewUrl: string | null;
+  // For "Update snippet": the artist's folder and a signed link to their own
+  // full song, so the preview can be re-made (30 sec, starting at the hook).
+  artistId?: string;
+  playUrl?: string | null;
 }) {
+  const router = useRouter();
+  const [remaking, setRemaking] = useState<"idle" | "working" | "done" | "error">("idle");
+  const [remakeMessage, setRemakeMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState<"link" | "caption" | null>(null);
   const [status, setStatus] = useState<"idle" | "making" | "done" | "error">("idle");
   const [progress, setProgress] = useState(0);
@@ -302,7 +316,7 @@ export default function ShareSnippetPanel({
         recorder.onstop = () => resolve();
       });
 
-      setMessage("Recording your 15-second video…");
+      setMessage(`Recording your ${MAX_SECONDS}-second video…`);
       recorder.start(250);
       const startedAt = audioCtx.currentTime;
       source.start();
@@ -351,6 +365,38 @@ export default function ShareSnippetPanel({
     }
   }
 
+  // Songs uploaded before snippets were 30 seconds (and started at the
+  // hook) still have the old 15-second clip from the top of the song.
+  async function remakePreview() {
+    if (!artistId || !playUrl) return;
+    setRemaking("working");
+    setRemakeMessage("Finding the hook and making a new 30-second snippet…");
+    try {
+      const res = await fetch(playUrl);
+      if (!res.ok) throw new Error("download");
+      const clip = await generatePreviewClip(await res.blob());
+      const supabase = createClient();
+      const path = `${artistId}/${Date.now()}-preview.wav`;
+      const { error } = await supabase.storage.from("track-previews").upload(path, clip);
+      if (error) throw error;
+      const url = supabase.storage.from("track-previews").getPublicUrl(path).data.publicUrl;
+      const result = await replacePreview(trackId, url);
+      if (result.error) throw new Error(result.error);
+      setRemaking("done");
+      setRemakeMessage("Done. Your snippet link and videos now use the new 30-second clip.");
+      if (video) {
+        URL.revokeObjectURL(video.url);
+        setVideo(null);
+        setStatus("idle");
+      }
+      router.refresh();
+    } catch (err) {
+      console.error("Remaking preview failed:", err);
+      setRemaking("error");
+      setRemakeMessage("Couldn't update the snippet. Refresh the page and try again.");
+    }
+  }
+
   async function shareVideo() {
     if (!video) return;
     const data = { files: [video.file], title: `${title} by ${artistName}`, text: caption };
@@ -374,10 +420,27 @@ export default function ShareSnippetPanel({
     <div className="flex flex-col gap-3 border border-paper/15 rounded px-3 py-3 bg-paper/5">
       <div>
         <p className="font-mono text-xs text-paper/70">
-          Share a 15-second snippet. Fans hear the preview and can buy the full song on Fyby, so
+          Share a 30-second snippet (it starts just before the hook). Fans hear the preview and can buy the full song on Fyby, so
           you never post the whole track.
         </p>
       </div>
+
+      {artistId && playUrl && (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={remakePreview} disabled={remaking === "working"} className={btn}>
+              {remaking === "working" ? "Updating snippet…" : "Update snippet (30 sec, starts at the hook)"}
+            </button>
+          </div>
+          {remakeMessage ? (
+            <p className={`font-mono text-[11px] ${remaking === "error" ? "text-rust" : "text-paper/50"}`}>{remakeMessage}</p>
+          ) : (
+            <p className="font-mono text-[11px] text-paper/40">
+              Uploaded this song before snippets were 30 seconds? Tap once to remake it.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
         <p className="font-mono text-[11px] uppercase tracking-wider text-paper/50">1. Snippet link</p>
@@ -403,7 +466,7 @@ export default function ShareSnippetPanel({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={makeVideo} disabled={status === "making"} className={btn}>
-                {status === "making" ? `Making video… ${progress}%` : video ? "Make it again" : "Make 15-second video"}
+                {status === "making" ? `Making video… ${progress}%` : video ? "Make it again" : `Make ${MAX_SECONDS}-second video`}
               </button>
               {video && (
                 <>

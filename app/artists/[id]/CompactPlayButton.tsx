@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PREVIEW_SECONDS } from "@/lib/findHook";
 import { useOwnsTrack } from "@/app/TrackAudio";
 
 // The small round play button that sits on a song's cover on the artist
 // page. Same rule as app/TrackAudio.tsx: the artist and buyers hear the full
 // song through /api/stream (which re-checks ownership), everyone else hears
-// the 15-second preview. It tells MiniPlayer.tsx what's playing through a
+// the 30-second preview. It tells MiniPlayer.tsx what's playing through a
 // window event, and MiniPlayer's pause button talks back the same way.
 // GlobalAudioManager still makes sure only one song plays at a time.
 export default function CompactPlayButton({
@@ -100,16 +101,16 @@ export default function CompactPlayButton({
         }}
         onTimeUpdate={(e) => {
           const audio = e.currentTarget;
-          // Hard 15s cap for the free preview; buyers/the artist (full via
+          // Hard cap for the free preview; buyers/the artist (full via
           // /api/stream) play the whole song. Guards against any preview
-          // file that wasn't trimmed to 15s.
-          if (!full && audio.currentTime >= 15) {
+          // file that wasn't trimmed.
+          if (!full && audio.currentTime >= PREVIEW_SECONDS) {
             audio.pause();
             audio.currentTime = 0;
             announce({ playing: false, progress: 0 });
             return;
           }
-          const cap = full ? audio.duration : Math.min(audio.duration || 15, 15);
+          const cap = full ? audio.duration : Math.min(audio.duration || PREVIEW_SECONDS, PREVIEW_SECONDS);
           if (cap) announce({ playing: !audio.paused, progress: audio.currentTime / cap });
         }}
       />

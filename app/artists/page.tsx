@@ -29,7 +29,7 @@ export default async function ArtistsIndexPage() {
     // Songs taken down (by an admin or by the artist) don't count or show.
     const tracks = allTracks.filter((t: any) => !t.frozen);
     // Sample the most recently released track that has a preview clip —
-    // preview_url is the public 15-second clip, never the full paid audio.
+    // preview_url is the public 30-second clip, never the full paid audio.
     const sampleTrack = [...tracks]
       .filter((t: any) => t.preview_url)
       .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];

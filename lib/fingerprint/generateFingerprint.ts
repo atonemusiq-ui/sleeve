@@ -2,7 +2,7 @@
 // required, so this works in Vercel's serverless environment where a
 // brew-installed CLI tool would not be available. Runs in the browser at
 // upload time, same place app/dashboard/UploadForm.tsx already generates the
-// 15-second preview clip (see lib/generatePreviewClip.ts).
+// 30-second preview clip (see lib/generatePreviewClip.ts).
 //
 // How it works (a compact "temporal gradient" fingerprint, the same family
 // of technique Chromaprint and Shazam-style hashes use under the hood):

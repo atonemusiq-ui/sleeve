@@ -584,6 +584,8 @@ function TrackRow({
           artistName={artistName}
           coverUrl={track.cover_url}
           previewUrl={track.preview_url}
+          artistId={artistId}
+          playUrl={track.playUrl}
         />
       )}
       {showEmbed && (
