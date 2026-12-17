@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { generatePreviewClip } from "@/lib/generatePreviewClip";
+import { HOOK_PREVIEW_SUFFIX } from "@/lib/findHook";
 import { generateAudioFingerprint } from "@/lib/fingerprint/generateFingerprint";
 import { publishTrack, finishAlbumUpload } from "@/app/actions/upload";
 import CollapsibleSection from "@/app/CollapsibleSection";
@@ -182,7 +183,7 @@ export default function AlbumUploadForm({ artistId, allGenres }: { artistId: str
           let previewUrl: string | null = null;
           try {
             const previewBlob = await generatePreviewClip(song.file);
-            const previewPath = `${artistId}/${Date.now()}-preview.wav`;
+            const previewPath = `${artistId}/${Date.now()}${HOOK_PREVIEW_SUFFIX}`;
             const { error: previewError } = await supabase.storage.from("track-previews").upload(previewPath, previewBlob);
             if (!previewError) {
               previewUrl = supabase.storage.from("track-previews").getPublicUrl(previewPath).data.publicUrl;

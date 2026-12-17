@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PREVIEW_SECONDS } from "@/lib/findHook";
+import { PREVIEW_SECONDS, HOOK_PREVIEW_SUFFIX } from "@/lib/findHook";
 import { generatePreviewClip } from "@/lib/generatePreviewClip";
 import { createClient } from "@/lib/supabase/client";
 import { replacePreview } from "@/app/actions/tracks";
@@ -376,7 +376,7 @@ export default function ShareSnippetPanel({
       if (!res.ok) throw new Error("download");
       const clip = await generatePreviewClip(await res.blob());
       const supabase = createClient();
-      const path = `${artistId}/${Date.now()}-preview.wav`;
+      const path = `${artistId}/${Date.now()}${HOOK_PREVIEW_SUFFIX}`;
       const { error } = await supabase.storage.from("track-previews").upload(path, clip);
       if (error) throw error;
       const url = supabase.storage.from("track-previews").getPublicUrl(path).data.publicUrl;

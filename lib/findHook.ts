@@ -24,6 +24,10 @@
 export const PREVIEW_SECONDS = 30;
 // Seconds of the verse played before the hook comes in.
 export const HOOK_LEAD_IN_SECONDS = 4;
+// File-name ending for previews made this way, so the admin "Update all
+// snippets" tool (app/admin/snippets) can tell which songs still have an
+// old 15-second intro clip.
+export const HOOK_PREVIEW_SUFFIX = "-preview-hook.wav";
 
 const ANALYSIS_RATE = 11025;
 const HOP_SECONDS = 0.5;

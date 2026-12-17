@@ -1,6 +1,7 @@
 "use client";
 import { safeFileName, AUDIO_ACCEPT, isAudioFile, uploadWithProgress } from "@/lib/uploadFile";
 import { generatePreviewClip } from "@/lib/generatePreviewClip";
+import { HOOK_PREVIEW_SUFFIX } from "@/lib/findHook";
 import { generateAudioFingerprint } from "@/lib/fingerprint/generateFingerprint";
 
 // Same limit as UploadForm.tsx (see the comment there).
@@ -260,7 +261,7 @@ function TrackRow({
         setSaveStep("Making the preview clip");
         try {
           const previewBlob = await generatePreviewClip(audioFile);
-          const previewPath = `${artistId}/${Date.now()}-preview.wav`;
+          const previewPath = `${artistId}/${Date.now()}${HOOK_PREVIEW_SUFFIX}`;
           const { error: previewError } = await supabase.storage
             .from("track-previews")
             .upload(previewPath, previewBlob);

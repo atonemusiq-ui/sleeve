@@ -12,6 +12,7 @@ export const ADMIN_SECTIONS = [
   { href: "/admin/genres", label: "Genres", icon: "🏷️" },
   { href: "/admin/ads", label: "Ads", icon: "📣" },
   { href: "/admin/fyby-tv", label: "Fyby TV", icon: "📺" },
+  { href: "/admin/snippets", label: "Snippets", icon: "✂️" },
 ];
 
 // Scrolls sideways on a phone instead of wrapping into a tall block.

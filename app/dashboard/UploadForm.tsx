@@ -1,5 +1,6 @@
 "use client";
 import { generatePreviewClip } from "@/lib/generatePreviewClip";
+import { HOOK_PREVIEW_SUFFIX } from "@/lib/findHook";
 import { generateAudioFingerprint } from "@/lib/fingerprint/generateFingerprint";
 import { publishTrack } from "@/app/actions/upload";
 import { suggestGenre } from "@/app/actions/genres";
@@ -236,7 +237,7 @@ export default function UploadForm({
       let previewUrl: string | null = null;
       try {
         const previewBlob = await generatePreviewClip(audioFile);
-        const previewPath = `${artistId}/${Date.now()}-preview.wav`;
+        const previewPath = `${artistId}/${Date.now()}${HOOK_PREVIEW_SUFFIX}`;
         const { error: previewError } = await supabase.storage
           .from("track-previews")
           .upload(previewPath, previewBlob);
