@@ -14,10 +14,10 @@ export default function CancelVendorPlanButton() {
       type="button"
       disabled={pending}
       onClick={() => {
-        if (!window.confirm("Cancel Vendor Pro? You stay live until the end of this billing month, then your page comes down.")) return;
+        if (!window.confirm("Cancel Vendor Pro? You keep the lower rate until the end of this billing month, then move to the Free plan. Your storefront stays open.")) return;
         start(async () => {
           const result = await cancelVendorPlan();
-          setMessage(result.error ?? "Canceled. You stay live until the end of this billing month.");
+          setMessage(result.error ?? "Canceled. You keep Vendor Pro until the end of this billing month, then move to Free.");
         });
       }}
       className="font-mono text-[11px] text-paper/50 hover:text-rust disabled:opacity-50"

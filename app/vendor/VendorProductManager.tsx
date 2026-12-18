@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { saveVendorProduct, setVendorProductActive, deleteVendorProduct } from "@/app/actions/vendors";
-import { MAX_VENDOR_PHOTOS, VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents, vendorSplit, vendorPodMinPriceCents, vendorPodSplit } from "@/lib/vendors";
+import { MAX_VENDOR_PHOTOS, VENDOR_BUYER_NOTE, formatCents, vendorSplit, vendorPodMinPriceCents, vendorPodSplit } from "@/lib/vendors";
+import { vendorRatePercent, type VendorTier } from "@/lib/plans";
 import { MERCH_CATALOG, MERCH_PRODUCT_KEYS, baseCostCents, type MerchProductKey } from "@/lib/merchCatalog";
 import { safeFileName } from "@/lib/uploadFile";
 
@@ -31,7 +32,7 @@ type ListingKind = "product" | "service" | "pod";
 const input = "w-full bg-paper/5 border border-paper/20 rounded px-3 py-2 text-paper";
 const label = "block font-mono text-xs text-paper/60 mb-1";
 
-export default function VendorProductManager({ vendorId, products }: { vendorId: string; products: Product[] }) {
+export default function VendorProductManager({ vendorId, tier, products }: { vendorId: string; tier: VendorTier; products: Product[] }) {
   const [editing, setEditing] = useState<Product | "new" | null>(products.length === 0 ? "new" : null);
 
   return (
@@ -40,6 +41,7 @@ export default function VendorProductManager({ vendorId, products }: { vendorId:
         <ProductForm
           key={editing === "new" ? "new" : editing.id}
           vendorId={vendorId}
+          tier={tier}
           product={editing === "new" ? null : editing}
           onDone={() => setEditing(null)}
         />
@@ -129,7 +131,7 @@ function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void
   );
 }
 
-function ProductForm({ vendorId, product, onDone }: { vendorId: string; product: Product | null; onDone: () => void }) {
+function ProductForm({ vendorId, tier, product, onDone }: { vendorId: string; tier: VendorTier; product: Product | null; onDone: () => void }) {
   const router = useRouter();
   const [kind, setKind] = useState<ListingKind>(product?.is_pod ? "pod" : product?.kind ?? "product");
   const [price, setPrice] = useState(product ? (product.price_cents / 100).toFixed(2) : "");
@@ -151,8 +153,8 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
   const podMin = vendorPodMinPriceCents(podBaseCost);
   const preview =
     kind === "pod"
-      ? vendorPodSplit(priceCents, podBaseCost, 1)
-      : vendorSplit(priceCents, 1, kind === "service" ? 0 : Math.round(Number(shipping) * 100) || 0);
+      ? vendorPodSplit(tier, priceCents, podBaseCost, 1)
+      : vendorSplit(tier, priceCents, 1, kind === "service" ? 0 : Math.round(Number(shipping) * 100) || 0);
 
   // Keep the color valid when the blank changes.
   function changePodKey(k: MerchProductKey) {
@@ -360,7 +362,7 @@ function ProductForm({ vendorId, product, onDone }: { vendorId: string; product:
         <p className="font-mono text-xs text-paper/70">
           On a {formatCents(priceCents)} sale you get <span className="text-forest">{formatCents(preview.vendorPayoutCents)}</span>
           {kind === "product" && "shippingCents" in preview && preview.shippingCents > 0 ? " (including shipping)" : ""}
-          {kind === "pod" ? " (after Printful's cost)" : ""}. Fyby&apos;s {VENDOR_RATE_PERCENT}%:{" "}
+          {kind === "pod" ? " (after Printful's cost)" : ""}. Fyby&apos;s {vendorRatePercent(tier)}%:{" "}
           {formatCents(preview.platformFeeCents)}. {VENDOR_BUYER_NOTE}
         </p>
       )}

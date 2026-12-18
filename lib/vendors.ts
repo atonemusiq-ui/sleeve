@@ -1,4 +1,4 @@
-import { VENDOR_PLAN } from "@/lib/plans";
+import { VENDOR_PLANS, type VendorTier } from "@/lib/plans";
 
 // Plain (non-"use server") module shared by the vendor portal, the public
 // Vendors page and checkout.
@@ -47,18 +47,17 @@ export function vendorCategoryLabel(slug: string): string {
   return c ? `${c.emoji} ${c.label}` : slug;
 }
 
-export const VENDOR_RATE_PERCENT = VENDOR_PLAN.rateBps / 100;
-
 // The liner note shown at signup, on every product and at checkout.
 export const VENDOR_BUYER_NOTE = "Sales tax and shipping are charged to the customer at checkout.";
 
-// Who gets what from one vendor sale. Fyby's cut is taken from the item
+// Who gets what from one vendor sale, at the vendor's plan rate (lib/plans.ts
+// VENDOR_PLANS). Fyby's cut is taken from the item
 // price only; shipping goes entirely to the vendor (they ship it), and
 // sales tax is collected on top for the government.
-export function vendorSplit(unitPriceCents: number, quantity: number, shippingPerItemCents: number) {
+export function vendorSplit(tier: VendorTier, unitPriceCents: number, quantity: number, shippingPerItemCents: number) {
   const itemsCents = unitPriceCents * quantity;
   const shippingCents = shippingPerItemCents * quantity;
-  const platformFeeCents = Math.round((itemsCents * VENDOR_PLAN.rateBps) / 10000);
+  const platformFeeCents = Math.round((itemsCents * VENDOR_PLANS[tier].rateBps) / 10000);
   const vendorPayoutCents = itemsCents - platformFeeCents + shippingCents;
   return { itemsCents, shippingCents, platformFeeCents, vendorPayoutCents };
 }
@@ -69,9 +68,9 @@ export function vendorSplit(unitPriceCents: number, quantity: number, shippingPe
 // base cost), not the full price — the base cost and shipping pass straight
 // through to Printful. The vendor keeps profit minus Fyby's rate; Fyby nets
 // its fee (and absorbs card fees from it, same as a normal vendor sale).
-export function vendorPodSplit(retailUnitCents: number, baseCostUnitCents: number, quantity: number) {
+export function vendorPodSplit(tier: VendorTier, retailUnitCents: number, baseCostUnitCents: number, quantity: number) {
   const profitCents = Math.max(0, (retailUnitCents - baseCostUnitCents) * quantity);
-  const platformFeeCents = Math.round((profitCents * VENDOR_PLAN.rateBps) / 10000);
+  const platformFeeCents = Math.round((profitCents * VENDOR_PLANS[tier].rateBps) / 10000);
   const vendorPayoutCents = Math.max(0, profitCents - platformFeeCents);
   return { profitCents, platformFeeCents, vendorPayoutCents };
 }

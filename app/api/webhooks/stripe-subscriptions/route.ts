@@ -1,10 +1,8 @@
 import { stripe } from "@/lib/stripe/server";
 import { transferArtistPayout } from "@/lib/stripe/payouts";
-import { commissionCents, payoutCents, planOf } from "@/lib/plans";
+import { commissionCents, payoutCents, planOf, vendorRatePercent } from "@/lib/plans";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { createNotification } from "@/lib/notifications";
-import { sendVendorLiveEmail } from "@/lib/email";
-import { siteOrigin } from "@/lib/siteUrl";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
@@ -108,53 +106,26 @@ export async function POST(req: Request) {
     const subscription = event.data.object as Stripe.Subscription;
     const metadata = subscription.metadata ?? {};
 
-        // Fyby Vendors: the required Vendor Pro plan puts the vendor live.
+        // Fyby Vendors: Vendor Pro lowers their cut (lib/plans.ts VENDOR_PLANS).
         if (metadata.type === "vendor_plan_subscription" && metadata.vendor_id) {
-          const { error } = await supabase
+          const { data: vendor, error } = await supabase
             .from("vendors")
             .update({ plan_status: "active", plan_subscription_id: subscription.id })
-            .eq("id", metadata.vendor_id);
+            .eq("id", metadata.vendor_id)
+            .select("user_id")
+            .maybeSingle();
           if (error) {
             console.error("Failed to activate vendor plan:", error.message);
             return NextResponse.json({ error: "Database error" }, { status: 500 });
           }
-
-          // Confirm the vendor account is set up: a bell notification and an
-          // email with what's left to do. Best-effort; never fails the webhook.
-          try {
-            const { data: vendor } = await supabase
-              .from("vendors")
-              .select("id, user_id, business_name, stripe_account_id, categories")
-              .eq("id", metadata.vendor_id)
-              .maybeSingle();
-            if (vendor) {
-              const { count } = await supabase
-                .from("vendor_products")
-                .select("id", { count: "exact", head: true })
-                .eq("vendor_id", vendor.id);
-              const site = siteOrigin();
-              await createNotification(supabase, {
-                userId: vendor.user_id,
-                type: "vendor_live",
-                title: "Your vendor account is set up",
-                body: "Vendor Pro is active and your page is live. Finish any remaining steps in your Vendor portal.",
-                link: "/vendor",
-              });
-              const { data: owner } = await supabase.auth.admin.getUserById(vendor.user_id);
-              if (owner?.user?.email) {
-                await sendVendorLiveEmail({
-                  to: owner.user.email,
-                  businessName: vendor.business_name ?? "",
-                  portalUrl: `${site}/vendor`,
-                  pageUrl: `${site}/vendors/${vendor.id}`,
-                  stripeConnected: Boolean(vendor.stripe_account_id),
-                  profileDone: (vendor.categories ?? []).length > 0,
-                  hasListings: (count ?? 0) > 0,
-                });
-              }
-            }
-          } catch (notifyErr: any) {
-            console.error("Vendor setup confirmation failed:", notifyErr?.message);
+          if (vendor) {
+            await createNotification(supabase, {
+              userId: vendor.user_id,
+              type: "vendor_pro",
+              title: "Vendor Pro is on",
+              body: `Fyby now keeps ${vendorRatePercent("pro")}% of each sale instead of ${vendorRatePercent("free")}%.`,
+              link: "/vendor#plan",
+            });
           }
           return NextResponse.json({ received: true });
         }
@@ -277,15 +248,24 @@ export async function POST(req: Request) {
     const subscription = event.data.object as Stripe.Subscription;
 
         if ((subscription.metadata ?? {}).type === "vendor_plan_subscription") {
-          // Keep listings up through a renewal; mark past_due/unpaid so the
-          // vendor sees it in their portal, and back to active when paid.
-          const status =
-            subscription.status === "active" || subscription.status === "trialing"
-              ? "active"
-              : subscription.status === "canceled"
-              ? "canceled"
-              : "past_due";
-          await supabase.from("vendors").update({ plan_status: status }).eq("plan_subscription_id", subscription.id);
+          // The storefront stays open whatever happens to the subscription.
+          // A late payment keeps the Pro rate while Stripe retries the card
+          // (the portal shows a notice); once Stripe gives up, they're back
+          // on Free. Paying again restores Pro, so match by vendor then.
+          const vendorId = subscription.metadata?.vendor_id;
+          if ((subscription.status === "active" || subscription.status === "trialing") && vendorId) {
+            const { error } = await supabase
+              .from("vendors")
+              .update({ plan_subscription_id: subscription.id })
+              .eq("id", vendorId);
+            if (error) return NextResponse.json({ error: "Database error" }, { status: 500 });
+          } else if (["unpaid", "canceled", "incomplete_expired"].includes(subscription.status)) {
+            const { error } = await supabase
+              .from("vendors")
+              .update({ plan_subscription_id: null })
+              .eq("plan_subscription_id", subscription.id);
+            if (error) return NextResponse.json({ error: "Database error" }, { status: 500 });
+          }
           return NextResponse.json({ received: true });
         }
 
@@ -319,11 +299,12 @@ export async function POST(req: Request) {
     const subscription = event.data.object as Stripe.Subscription;
 
         if ((subscription.metadata ?? {}).type === "vendor_plan_subscription") {
-          // Plan ended: the vendor's page and products come off the site.
-          await supabase
+          // Pro ended: back to the Free plan. The storefront stays open.
+          const { error } = await supabase
             .from("vendors")
-            .update({ plan_status: "canceled", plan_subscription_id: null })
+            .update({ plan_subscription_id: null })
             .eq("plan_subscription_id", subscription.id);
+          if (error) return NextResponse.json({ error: "Database error" }, { status: 500 });
           return NextResponse.json({ received: true });
         }
 

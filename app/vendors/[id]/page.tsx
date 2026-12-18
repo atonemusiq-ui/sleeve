@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { pauseExpiredFoundingVendors } from "@/lib/vendorFounding";
 import { isUuid } from "@/lib/uuid";
 import { VENDOR_BUYER_NOTE, formatCents, vendorCategoryLabel } from "@/lib/vendors";
 import { isMerchProductKey, variantsFor, variantPriceCents } from "@/lib/merchCatalog";
@@ -26,7 +25,6 @@ export const dynamic = "force-dynamic";
 
 async function loadVendor(id: string) {
   if (!isUuid(id)) return null;
-  await pauseExpiredFoundingVendors();
   const supabase = createClient();
   const { data: vendor } = await supabase
     .from("vendors")
@@ -89,7 +87,7 @@ export default async function VendorPage({ params }: { params: { id: string } })
     <main className="max-w-5xl lg:max-w-6xl mx-auto px-6 lg:px-8 py-8 flex flex-col gap-10">
       {isOwner && !live && (
         <p className="font-mono text-xs text-rust border border-rust/40 rounded px-4 py-3">
-          Only you can see this page until your Vendor Pro plan is active.{" "}
+          Only you can see this page until you save your business profile.{" "}
           <Link href="/vendor" className="underline">Open your Vendor portal</Link>
         </p>
       )}
