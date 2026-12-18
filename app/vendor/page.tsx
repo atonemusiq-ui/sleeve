@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import CollapsibleSection from "@/app/CollapsibleSection";
-import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { VENDOR_FOUNDING, VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { formatFreeEnds, pauseExpiredFoundingVendors, vendorFoundingSpotsLeft } from "@/lib/vendorFounding";
 import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents } from "@/lib/vendors";
-import { startVendorPlanCheckout, openVendorStorefront } from "@/app/actions/vendors";
+import { claimFreeVendorSpot, startVendorPlanCheckout, openVendorStorefront } from "@/app/actions/vendors";
 import { connectVendorStripeAccount } from "@/app/actions/stripe-connect";
 import { settleOwedToVendor } from "@/lib/stripe/owed";
 import { payoutsReady } from "@/lib/stripe/accountStatus";
@@ -28,10 +29,11 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/vendor")}`);
 
+  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   let { data: vendor } = await admin
     .from("vendors")
-    .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active")
+    .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active, plan_subscription_id, founding_number, free_ends_at")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -68,7 +70,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     const { data: created } = await admin
       .from("vendors")
       .insert({ user_id: user.id, business_name: profile.display_name ?? "" })
-      .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active")
+      .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active, plan_subscription_id, founding_number, free_ends_at")
       .single();
     vendor = created;
   }
@@ -103,6 +105,15 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
+
+  // Founding Vendor offer (lib/vendorFounding.ts): free until the first sale.
+  const onFreeOffer = vendor.founding_number !== null && !vendor.plan_subscription_id;
+  const freeNow = onFreeOffer && vendor.plan_status === "active";
+  const freeEnds = vendor.free_ends_at ? formatFreeEnds(vendor.free_ends_at) : null;
+  const hasSold =
+    (orders ?? []).length > 0 || (bookings ?? []).some((b) => b.status === "paid" || b.status === "fulfilled");
+  const freeSpotsLeft =
+    vendor.plan_status === "inactive" && vendor.founding_number === null && !hasSold ? await vendorFoundingSpotsLeft() : 0;
 
   const live = vendor.plan_status === "active" && vendor.is_active;
   const earnedCents = (orders ?? [])
@@ -145,6 +156,17 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
         </p>
       )}
 
+      {searchParams?.plan === "free" && freeNow && (
+        <p role="status" className="font-mono text-sm text-forest border border-forest/40 bg-forest/10 rounded px-4 py-3 mb-8">
+          ✓ You&apos;re a Founding Vendor. Your storefront is open, with no monthly fee until your first sale.
+        </p>
+      )}
+      {searchParams?.plan === "unavailable" && !live && (
+        <p role="alert" className="font-mono text-sm text-rust border border-rust/40 rounded px-4 py-3 mb-8">
+          A free spot isn&apos;t available for this account. You can start Vendor Pro below to open your storefront.
+        </p>
+      )}
+
       <div className="grid sm:grid-cols-3 gap-3 mb-10">
         <Stat label="Listings" value={String((products ?? []).length)} />
         <Stat label="Orders to fulfill" value={String(openOrders)} />
@@ -155,7 +177,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
           steps. Each check reads the real account state. */}
       {(() => {
         const steps = [
-          { done: vendor.plan_status === "active", label: "Start your Vendor Pro plan", href: "#plan" },
+          { done: vendor.plan_status === "active", label: freeSpotsLeft > 0 ? "Start free" : "Start your Vendor Pro plan", href: "#plan" },
           { done: Boolean(vendor.stripe_account_id), label: "Connect Stripe to get paid", href: "#payouts" },
           {
             done: Boolean(vendor.business_name && vendor.tagline && vendor.city && vendor.categories?.length),
@@ -206,7 +228,29 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
               fulfillment fees. {VENDOR_BUYER_NOTE}
             </p>
           </div>
-          {vendor.plan_status === "active" ? (
+          {freeSpotsLeft > 0 ? (
+            <div className="flex flex-col items-start sm:items-end gap-2">
+              <form action={claimFreeVendorSpot}>
+                <button className="font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
+                  Start free
+                </button>
+              </form>
+              <span className="font-mono text-[11px] text-paper/60">No card needed</span>
+            </div>
+          ) : freeNow ? (
+            <div className="flex flex-col items-start sm:items-end gap-2">
+              <span className="font-mono text-xs text-forest">
+                {freeEnds ? "✓ Open" : "✓ Free until your first sale"}
+              </span>
+              {freeEnds && (
+                <form action={startVendorPlanCheckout}>
+                  <button className="font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
+                    Start Vendor Pro
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : vendor.plan_status === "active" ? (
             <div className="flex flex-col items-end gap-2">
               <span className="font-mono text-xs text-forest">✓ Active</span>
               <CancelVendorPlanButton />
@@ -219,6 +263,26 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
             </form>
           )}
         </div>
+        {freeSpotsLeft > 0 && (
+          <p className="text-sm text-gold mt-3">
+            {`The first ${VENDOR_FOUNDING.spots} vendors pay no monthly fee until their first sale. ${freeSpotsLeft} free spots left. After your first sale you have ${VENDOR_FOUNDING.graceDays} days to start Vendor Pro. We never charge you automatically.`}
+          </p>
+        )}
+        {freeNow && !freeEnds && (
+          <p className="text-sm text-gold mt-3">
+            {`You pay no monthly fee until your first sale. After that you have ${VENDOR_FOUNDING.graceDays} days to start Vendor Pro. We never charge you automatically.`}
+          </p>
+        )}
+        {freeNow && freeEnds && (
+          <p className="text-sm text-gold mt-3">
+            {`🎉 You made your first sale! Start Vendor Pro by ${freeEnds} to keep your storefront open.`}
+          </p>
+        )}
+        {onFreeOffer && !freeNow && freeEnds && (
+          <p className="font-mono text-xs text-rust mt-3">
+            {`Your free period ended ${freeEnds}, so your storefront is paused. Start Vendor Pro to reopen it. Nothing was deleted.`}
+          </p>
+        )}
         {vendor.plan_status === "past_due" && (
           <p className="font-mono text-xs text-rust mt-3">Your last payment didn&apos;t go through. Update it to stay live.</p>
         )}

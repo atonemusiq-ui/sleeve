@@ -5,7 +5,7 @@ import FybyLogo, { FybyWordmark } from "@/app/FybyLogo";
 import PasswordInput from "@/app/PasswordInput";
 import { isRadioEnabled } from "@/lib/radio";
 import { createClient } from "@/lib/supabase/server";
-import { FOUNDING, formatPlanPrice, VENDOR_PLAN } from "@/lib/plans";
+import { FOUNDING, formatPlanPrice, VENDOR_FOUNDING, VENDOR_PLAN } from "@/lib/plans";
 import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT } from "@/lib/vendors";
 import { getT } from "@/lib/i18n/server";
 import LanguageMenu from "@/app/LanguageMenu";
@@ -39,6 +39,8 @@ export default async function SignupPage({
   if (user && wantsVendor) redirect("/vendor");
 
   const { data: spotsLeft } = await supabase.rpc("founding_spots_left");
+  const { data: vendorSpotsLeft } = await supabase.rpc("vendor_founding_spots_left");
+  const vendorFree = typeof vendorSpotsLeft === "number" && vendorSpotsLeft > 0;
   const foundingOpen = typeof spotsLeft === "number" && spotsLeft > 0;
 
   return (
@@ -151,6 +153,11 @@ export default async function SignupPage({
             Photographers, caterers, DJs, clothing brands, studios and more. {formatPlanPrice(VENDOR_PLAN.priceCents)}/month
             Vendor Pro plan + {VENDOR_RATE_PERCENT}% per sale. No listing, storage or fulfillment fees.
           </p>
+          {vendorFree && (
+            <p className="text-gold">
+              {`First ${VENDOR_FOUNDING.spots} vendors: no monthly fee until your first sale. ${vendorSpotsLeft} free spots left.`}
+            </p>
+          )}
           <p className="text-paper">{VENDOR_BUYER_NOTE}</p>
         </div>
 

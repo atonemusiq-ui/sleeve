@@ -197,3 +197,11 @@ export const VENDOR_PLAN = {
   priceCents: 2500,
   rateBps: 1200,
 } as const;
+
+// Founding Vendors: the first 100 pay nothing monthly until their first sale,
+// then have graceDays to start Vendor Pro (lib/vendorFounding.ts). The cap
+// also lives in supabase/vendor_founding.sql (two functions); change together.
+export const VENDOR_FOUNDING = {
+  spots: 100,
+  graceDays: 14,
+} as const;

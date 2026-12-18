@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { pauseExpiredFoundingVendors } from "@/lib/vendorFounding";
 import { isUuid } from "@/lib/uuid";
 import { VENDOR_BUYER_NOTE, formatCents, vendorCategoryLabel } from "@/lib/vendors";
 import { isMerchProductKey, variantsFor, variantPriceCents } from "@/lib/merchCatalog";
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
 
 async function loadVendor(id: string) {
   if (!isUuid(id)) return null;
+  await pauseExpiredFoundingVendors();
   const supabase = createClient();
   const { data: vendor } = await supabase
     .from("vendors")

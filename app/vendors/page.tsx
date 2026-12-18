@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { VENDOR_CATEGORIES, VENDOR_RATE_PERCENT, isVendorCategory, vendorCategoryLabel } from "@/lib/vendors";
-import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { VENDOR_FOUNDING, VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { pauseExpiredFoundingVendors, vendorFoundingSpotsLeft } from "@/lib/vendorFounding";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,8 @@ export const metadata: Metadata = {
 export default async function VendorsPage({ searchParams }: { searchParams: { c?: string; q?: string } }) {
   const category = isVendorCategory(searchParams.c) ? searchParams.c : null;
   const q = (searchParams.q ?? "").trim().slice(0, 60);
+
+  const [spotsLeft] = await Promise.all([vendorFoundingSpotsLeft(), pauseExpiredFoundingVendors()]);
 
   const supabase = createClient();
   // RLS only returns live vendors (plan active) to the public.
@@ -209,6 +212,11 @@ export default async function VendorsPage({ searchParams }: { searchParams: { c?
           <li>✓ Payouts through Stripe to your bank or debit card</li>
           <li>✓ No listing, storage or fulfillment fees</li>
         </ul>
+        {spotsLeft > 0 && (
+          <p className="text-sm text-gold">
+            {`The first ${VENDOR_FOUNDING.spots} vendors pay no monthly fee until their first sale. ${spotsLeft} free spots left.`}
+          </p>
+        )}
         <p className="font-mono text-[11px] text-paper/50">
           Pricing: {formatPlanPrice(VENDOR_PLAN.priceCents)}/month Vendor Pro plan + {VENDOR_RATE_PERCENT}% of each sale made
           through Fyby. Sales tax and shipping are paid by the customer.

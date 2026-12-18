@@ -6,7 +6,8 @@ import { openArtistPage } from "@/app/actions/accounts";
 import { openVendorStorefront } from "@/app/actions/vendors";
 import { logout } from "@/app/actions/auth";
 import { onboardingFlag } from "@/lib/onboarding";
-import { VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { VENDOR_FOUNDING, VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
+import { pauseExpiredFoundingVendors, vendorFoundingSpotsLeft } from "@/lib/vendorFounding";
 import { VENDOR_RATE_PERCENT } from "@/lib/vendors";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export default async function AccountsPage({ searchParams }: { searchParams?: { 
   } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/accounts")}`);
 
+  const [vendorSpotsLeft] = await Promise.all([vendorFoundingSpotsLeft(), pauseExpiredFoundingVendors()]);
   const admin = createServiceRoleClient();
   const [{ data: profile }, { data: artist }, { data: vendor }] = await Promise.all([
     admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
@@ -83,7 +85,7 @@ export default async function AccountsPage({ searchParams }: { searchParams?: { 
           status={!hasVendor ? "Not added yet" : vendorLive ? "Open" : "Finish setting up"}
           ready={Boolean(vendorLive)}
           body="Sell products or services like photography, catering, DJ sets and gear."
-          steps={["Add your business info and logo", "Start the Vendor Pro plan", "Connect your bank to get paid"]}
+          steps={["Add your business info and logo", vendorSpotsLeft > 0 ? "Start free" : "Start the Vendor Pro plan", "Connect your bank to get paid"]}
           showSteps={!vendorLive}
         >
           {hasVendor ? (
@@ -96,7 +98,9 @@ export default async function AccountsPage({ searchParams }: { searchParams?: { 
                 Add a vendor storefront
               </button>
               <p className="font-mono text-[11px] text-paper/60 mt-3">
-                {`Vendor Pro is ${formatPlanPrice(VENDOR_PLAN.priceCents)}/month plus ${VENDOR_RATE_PERCENT}% per sale. You won't be charged until you start the plan.`}
+                {vendorSpotsLeft > 0
+                  ? `Free until your first sale for the first ${VENDOR_FOUNDING.spots} vendors (${vendorSpotsLeft} spots left). After that, Vendor Pro is ${formatPlanPrice(VENDOR_PLAN.priceCents)}/month. Fyby keeps ${VENDOR_RATE_PERCENT}% of each sale.`
+                  : `Vendor Pro is ${formatPlanPrice(VENDOR_PLAN.priceCents)}/month plus ${VENDOR_RATE_PERCENT}% per sale. You won't be charged until you start the plan.`}
               </p>
             </form>
           )}

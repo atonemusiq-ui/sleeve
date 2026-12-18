@@ -6,6 +6,7 @@ import { createNotification } from "@/lib/notifications";
 import { sendVendorOrderEmail } from "@/lib/email";
 import { formatCents } from "@/lib/vendors";
 import { siteOrigin } from "@/lib/siteUrl";
+import { recordFirstVendorSale } from "@/lib/vendorFounding";
 
 export function newPayToken(): string {
   return randomUUID().replace(/-/g, "");
@@ -105,6 +106,8 @@ export async function handleVendorBookingCheckout(
       portalUrl: `${siteOrigin()}/vendor#orders`,
     });
   }
+
+  await recordFirstVendorSale(supabase, vendor.id);
 
   return { status: 200, body: { received: true } };
 }

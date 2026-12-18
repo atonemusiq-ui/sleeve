@@ -28,6 +28,7 @@ import {
 } from "@/lib/merchCatalog";
 import { buildAndStoreMockup } from "@/lib/mockups";
 import { newPayToken } from "@/lib/vendorBookings";
+import { pauseExpiredFoundingVendors } from "@/lib/vendorFounding";
 import { createNotification } from "@/lib/notifications";
 import { sendVendorBookingRequestEmail, sendBookingDecisionEmail } from "@/lib/email";
 
@@ -47,7 +48,7 @@ async function ownVendor() {
   const admin = createServiceRoleClient();
   const { data: vendor } = await admin
     .from("vendors")
-    .select("id, user_id, plan_status, plan_subscription_id, stripe_account_id, business_name")
+    .select("id, user_id, plan_status, plan_subscription_id, founding_number, stripe_account_id, business_name")
     .eq("user_id", user.id)
     .maybeSingle();
   if (!vendor) return { ok: false as const, error: "No vendor account found for your login." };
@@ -300,13 +301,30 @@ export async function markVendorOrderFulfilled(formData: FormData): Promise<Vend
 
 // The required Vendor Pro plan. The vendor goes live once Stripe confirms
 // the subscription (app/api/webhooks/stripe-subscriptions/route.ts).
+// "Start free" in the Vendor portal: one of the first 100 Founding Vendor
+// spots. The database function checks they qualify and that spots are left.
+export async function claimFreeVendorSpot() {
+  const owned = await ownVendor();
+  if (!owned.ok) {
+    redirect(`/login?next=${encodeURIComponent("/vendor")}&error=${encodeURIComponent(owned.error)}`);
+  }
+  const { data: number, error } = await owned.admin.rpc("claim_vendor_founding_spot", { p_vendor: owned.vendor.id });
+  if (error) console.error("[vendor founding] claim failed", { vendorId: owned.vendor.id, message: error.message });
+  revalidatePath("/vendor");
+  revalidatePath("/vendors");
+  redirect(typeof number === "number" ? "/vendor?plan=free" : "/vendor?plan=unavailable");
+}
+
 export async function startVendorPlanCheckout() {
   const owned = await ownVendor();
   if (!owned.ok) {
     redirect(`/login?next=${encodeURIComponent("/vendor")}&error=${encodeURIComponent(owned.error)}`);
   }
   const { vendor, user } = owned;
-  if (vendor.plan_status === "active") redirect("/vendor");
+  // Founding Vendors are "active" without a subscription (free until their
+  // first sale); they can start the plan. Anyone else active already has it.
+  const onFreeOffer = vendor.founding_number !== null && !vendor.plan_subscription_id;
+  if (vendor.plan_status === "active" && !onFreeOffer) redirect("/vendor");
 
   const siteUrl = siteOrigin();
   const session = await stripe.checkout.sessions.create({
@@ -366,6 +384,7 @@ export async function startVendorCheckout(formData: FormData) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   const { data: product } = await admin
     .from("vendor_products")
@@ -549,6 +568,7 @@ export async function requestVendorBooking(formData: FormData) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   const { data: product } = await admin
     .from("vendor_products")
