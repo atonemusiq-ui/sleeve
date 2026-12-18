@@ -129,6 +129,9 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
               View my page
             </Link>
           )}
+          <Link href="/accounts" className="px-3 py-2 rounded border border-paper/20 text-paper/70 hover:bg-paper/10">
+            🎤 Artist page
+          </Link>
           <Link href="/vendors" className="px-3 py-2 rounded border border-paper/20 text-paper/70 hover:bg-paper/10">
             🛍️ All vendors
           </Link>

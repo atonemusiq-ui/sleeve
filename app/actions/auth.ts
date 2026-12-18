@@ -14,13 +14,20 @@ export async function signup(formData: FormData) {
   const password = formData.get("password") as string;
   const displayName = formData.get("displayName") as string;
   const rawRole = formData.get("role");
-  const role: "artist" | "fan" | "vendor" =
-    rawRole === "artist" || rawRole === "vendor" ? rawRole : "fan";
+  // "both" = artist + vendor on one login. They're created as an artist
+  // (which opens the dashboard) and given a storefront further down.
+  const wantsBoth = rawRole === "both";
+  const role: "artist" | "fan" | "vendor" = wantsBoth
+    ? "artist"
+    : rawRole === "artist" || rawRole === "vendor"
+      ? rawRole
+      : "fan";
   // Carried through from a "log in to buy this track" bounce (see
   // app/actions/checkout.ts) so someone who had to sign up mid-purchase
   // still ends up back where they were after confirming their email and
   // logging in, instead of just landing on /dashboard.
-  const next = formData.get("next") as string | null;
+  const requestedNext = formData.get("next") as string | null;
+  const next = requestedNext || (wantsBoth ? "/accounts" : null);
   // Fans can opt in to verifying their email with a code at signup (the
   // checkbox on /signup). Artists always do — see verifyEmailCode below.
   const fanWantsCode = formData.get("verifyEmail") === "on";
@@ -58,10 +65,8 @@ export async function signup(formData: FormData) {
 
     if (createError || !created.user) {
       const taken = createError && /already|registered|exists/i.test(createError.message);
-      const message = taken
-        ? "An account with that email already exists. Log in instead."
-        : createError?.message ?? "Sign up failed";
-      return redirect(`/signup?error=${encodeURIComponent(message)}`);
+      if (taken) return redirect(existingAccountLoginUrl(email, "fan", next));
+      return redirect(`/signup?error=${encodeURIComponent(createError?.message ?? "Sign up failed")}`);
     }
 
     await claimPastPurchases(created.user.id, email);
@@ -93,21 +98,18 @@ export async function signup(formData: FormData) {
   });
 
   if (error || !data.user) {
-    return redirect(`/signup?error=${encodeURIComponent(error?.message ?? "Sign up failed")}`);
+    const roleQuery = rawRole === "vendor" || wantsBoth ? `&role=${rawRole}` : "";
+    return redirect(`/signup?error=${encodeURIComponent(error?.message ?? "Sign up failed")}${roleQuery}`);
   }
 
   // Signing up with an email that already has a confirmed account: Supabase
   // returns a look-alike user with no identities and sends NO email (so it
   // can't be used to probe which emails exist). Without this check the person
   // landed on the code screen waiting for a code that never comes. Send them
-  // to log in instead, where "Forgot password?" covers a lost password.
+  // to log in instead, where "Forgot password?" covers a lost password, and
+  // from there straight to adding the artist page or storefront they wanted.
   if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-    const loginNext = next ? `&next=${encodeURIComponent(next)}` : "";
-    return redirect(
-      `/login?error=${encodeURIComponent(
-        "That email already has a Fyby account. Log in below, or tap \"Forgot password?\" to reset it."
-      )}${loginNext}`
-    );
+    return redirect(existingAccountLoginUrl(email, wantsBoth ? "both" : role, next));
   }
 
   // `profiles`/`artists` rows are created by the database trigger above, so
@@ -126,12 +128,39 @@ export async function signup(formData: FormData) {
     }
   }
 
+  // Artist + vendor: open the storefront too. If this fails they can still
+  // add it with one tap on /accounts, which is where they land next.
+  if (wantsBoth) {
+    const { error: vendorError } = await admin
+      .from("vendors")
+      .upsert({ user_id: data.user.id, business_name: displayName }, { onConflict: "user_id", ignoreDuplicates: true });
+    if (vendorError) {
+      console.error("[signup] couldn't open storefront", { userId: data.user.id, message: vendorError.message });
+    }
+  }
+
   // Email confirmation is required, so signUp() didn't return an active
   // session yet. Two-step signup: the confirmation email Supabase just sent
   // carries a 6-digit code ({{ .Token }} in the "Confirm signup" template),
   // and /verify-email takes it and signs them straight in — no need to go
   // find the link and then log in separately.
   redirect(verifyEmailUrl(email, next));
+}
+
+// Where to send someone who signs up with an email that already has an
+// account: log in, then on to the thing they were trying to open. One login
+// can have both an artist page and a storefront (app/accounts).
+function existingAccountLoginUrl(email: string, wanted: "artist" | "fan" | "vendor" | "both", next: string | null) {
+  const destination = next || (wanted === "vendor" ? "/vendor" : wanted === "fan" ? null : "/accounts");
+  const message =
+    wanted === "vendor"
+      ? "You already have a Fyby account, so you don't need a new one. Log in and we'll take you to your vendor storefront."
+      : wanted === "fan"
+        ? "You already have a Fyby account. Log in below."
+        : "You already have a Fyby account, so you don't need a new one. Log in and you can add an artist page or a vendor storefront.";
+  const params = new URLSearchParams({ email, message });
+  if (destination) params.set("next", destination);
+  return `/login?${params.toString()}`;
 }
 
 // Claim any purchases already sitting under this email with no fan_id -- a
@@ -292,16 +321,33 @@ export async function login(formData: FormData) {
       );
     }
     const nextParam = next ? `&next=${encodeURIComponent(next)}` : "";
-    return redirect(`/login?error=${encodeURIComponent(error.message)}${nextParam}`);
+    return redirect(
+      `/login?error=${encodeURIComponent(error.message)}&email=${encodeURIComponent(email)}${nextParam}`
+    );
   }
 
   // Catches new accounts confirmed by tapping the email link instead of
   // typing the code (no-op for anyone already welcomed or older than a week).
   if (signedIn?.user?.id) await sendWelcomeEmailsOnce(signedIn.user.id, siteOrigin());
 
+  if (next && next.startsWith("/")) redirect(next);
+
+  // Someone with both an artist page and a storefront picks which to open.
   // Vendors have their own portal; everyone else lands where they always did.
-  const home = signedIn?.user?.user_metadata?.role === "vendor" ? "/vendor" : "/dashboard";
-  redirect(next && next.startsWith("/") ? next : home);
+  // Goes by the rows they have, not the role they first signed up with.
+  const userId = signedIn?.user?.id;
+  let home = "/dashboard";
+  if (userId) {
+    const admin = createServiceRoleClient();
+    const [{ data: artist }, { data: vendor }] = await Promise.all([
+      admin.from("artists").select("id").eq("user_id", userId).maybeSingle(),
+      admin.from("vendors").select("id").eq("user_id", userId).maybeSingle(),
+    ]);
+    const vendorSignup = signedIn?.user?.user_metadata?.role === "vendor";
+    if (artist && vendor) home = "/accounts";
+    else if (vendor || (vendorSignup && !artist)) home = "/vendor";
+  }
+  redirect(home);
 }
 
 export async function logout() {

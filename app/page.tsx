@@ -186,6 +186,9 @@ export default async function StorefrontPage() {
                 {t("nav.myMusic")}
               </Link>
                           <Link href="/artists" className="hover:text-gold">{t("nav.artists")}</Link>
+              <Link href="/accounts" className="hover:text-gold">
+                My accounts
+              </Link>
               {role === "artist" && (
                 <Link href="/dashboard" className="hover:text-gold">
                   {t("nav.dashboard")}

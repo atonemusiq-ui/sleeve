@@ -819,7 +819,16 @@ export async function openVendorStorefront() {
   const { data: existing } = await admin.from("vendors").select("id").eq("user_id", user.id).maybeSingle();
   if (!existing) {
     const { data: profile } = await admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
-    await admin.from("vendors").insert({ user_id: user.id, business_name: (profile as any)?.display_name ?? "" });
+    const { error } = await admin
+      .from("vendors")
+      .upsert(
+        { user_id: user.id, business_name: (profile as any)?.display_name ?? "" },
+        { onConflict: "user_id", ignoreDuplicates: true }
+      );
+    if (error) {
+      console.error("[vendors] couldn't open storefront", { userId: user.id, message: error.message });
+      redirect(`/accounts?error=${encodeURIComponent("We couldn't open your storefront. Please try again.")}`);
+    }
   }
   redirect("/vendor");
 }

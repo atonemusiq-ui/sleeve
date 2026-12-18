@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { signup } from "@/app/actions/auth";
 import FybyLogo, { FybyWordmark } from "@/app/FybyLogo";
 import PasswordInput from "@/app/PasswordInput";
@@ -22,11 +23,21 @@ export default async function SignupPage({
   const cameFromBuying = Boolean(searchParams.next) || Boolean(searchParams.email);
   // ?role=vendor (the "Become a vendor" links) preselects Vendor.
   const wantsVendor = searchParams.role === "vendor";
+  const wantsBoth = searchParams.role === "both";
+  const presetRole = wantsBoth ? "both" : wantsVendor ? "vendor" : cameFromBuying ? "fan" : "artist";
 
   // Founding Artist countdown (supabase/schema.sql, founding_spots_left).
   // Hidden if the lookup fails or the spots are gone.
   const supabase = createClient();
   const t = getT();
+
+  // Already logged in: no second account needed. "Become a vendor" goes
+  // straight to opening a storefront on this login.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user && wantsVendor) redirect("/vendor");
+
   const { data: spotsLeft } = await supabase.rpc("founding_spots_left");
   const foundingOpen = typeof spotsLeft === "number" && spotsLeft > 0;
 
@@ -44,6 +55,21 @@ export default async function SignupPage({
       <p className="font-mono text-xs text-paper/50 text-center mb-8">
         {t("signup.sub")}
       </p>
+
+      <div className="mb-8 rounded-lg border border-paper/20 bg-paper/5 px-4 py-3">
+        <p className="font-body text-sm text-paper">
+          {user ? "You're already logged in to Fyby." : "Already have a Fyby account?"}
+        </p>
+        <p className="font-mono text-xs text-paper/70 mt-1">
+          One login works for both an artist page and a vendor storefront. You don&apos;t need a second account.
+        </p>
+        <Link
+          href={user ? "/accounts" : `/login?next=${encodeURIComponent(searchParams.next || (wantsVendor ? "/vendor" : "/accounts"))}`}
+          className="inline-block mt-3 font-mono text-xs px-4 py-2 rounded-full border border-gold/60 text-gold hover:bg-gold/10"
+        >
+          {user ? "Go to my accounts" : "Log in and add it"}
+        </Link>
+      </div>
 
       {foundingOpen && (
         <div className="mb-8 rounded-lg border border-gold/50 bg-gold/10 px-4 py-3 text-center">
@@ -97,24 +123,24 @@ export default async function SignupPage({
 
         <fieldset>
           <legend className="block font-mono text-xs text-paper/60 mb-2">{t("signup.iAmA")}</legend>
-          <div className="flex gap-4">
-            <label className="flex items-center gap-2 font-body">
-              <input
-                type="radio"
-                name="role"
-                value="artist"
-                defaultChecked={!cameFromBuying && !wantsVendor}
-              />
-              {t("signup.artist")}
-            </label>
-            <label className="flex items-center gap-2 font-body">
-              <input type="radio" name="role" value="fan" defaultChecked={cameFromBuying && !wantsVendor} />
-              {t("signup.fan")}
-            </label>
-            <label className="flex items-center gap-2 font-body">
-              <input type="radio" name="role" value="vendor" defaultChecked={wantsVendor} />
-              Vendor
-            </label>
+          <div className="flex flex-col gap-2">
+            {[
+              { value: "artist", label: t("signup.artist"), hint: "Sell my music" },
+              { value: "fan", label: t("signup.fan"), hint: "Buy music and support artists" },
+              { value: "vendor", label: "Vendor", hint: "Sell products or services" },
+              { value: "both", label: "Artist + Vendor", hint: "Do both from one login" },
+            ].map((r) => (
+              <label
+                key={r.value}
+                className="flex items-center gap-3 border border-paper/20 rounded-lg px-4 py-3 cursor-pointer hover:border-gold/50 has-[:checked]:border-gold has-[:checked]:bg-gold/10"
+              >
+                <input type="radio" name="role" value={r.value} defaultChecked={presetRole === r.value} />
+                <span>
+                  <span className="block font-body text-paper">{r.label}</span>
+                  <span className="block font-mono text-[11px] text-paper/60">{r.hint}</span>
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
 
