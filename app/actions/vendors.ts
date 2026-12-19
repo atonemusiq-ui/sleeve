@@ -7,12 +7,11 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { siteOrigin } from "@/lib/siteUrl";
 import { isUuid } from "@/lib/uuid";
-import { VENDOR_PLAN } from "@/lib/plans";
+import { VENDOR_PLANS, vendorRatePercent, vendorTier } from "@/lib/plans";
 import {
   MAX_VENDOR_PHOTOS,
   MAX_VENDOR_QUANTITY,
   VENDOR_BUYER_NOTE,
-  VENDOR_RATE_PERCENT,
   isVendorCategory,
   vendorSplit,
   vendorPodSplit,
@@ -28,9 +27,9 @@ import {
 } from "@/lib/merchCatalog";
 import { buildAndStoreMockup } from "@/lib/mockups";
 import { newPayToken } from "@/lib/vendorBookings";
-import { pauseExpiredFoundingVendors } from "@/lib/vendorFounding";
 import { createNotification } from "@/lib/notifications";
 import { sendVendorBookingRequestEmail, sendBookingDecisionEmail } from "@/lib/email";
+import { announceVendorOpen } from "@/lib/vendorOpen";
 
 // Fyby Vendors (lib/vendors.ts). Vendor tables only have read policies
 // (supabase/vendors.sql), so every write here checks ownership against the
@@ -48,7 +47,7 @@ async function ownVendor() {
   const admin = createServiceRoleClient();
   const { data: vendor } = await admin
     .from("vendors")
-    .select("id, user_id, plan_status, plan_subscription_id, founding_number, stripe_account_id, business_name")
+    .select("id, user_id, plan_status, plan_subscription_id, stripe_account_id, business_name")
     .eq("user_id", user.id)
     .maybeSingle();
   if (!vendor) return { ok: false as const, error: "No vendor account found for your login." };
@@ -118,10 +117,14 @@ export async function updateVendorProfile(formData: FormData): Promise<VendorAct
       city: String(formData.get("city") ?? "").trim().slice(0, 80) || null,
       website_url: websiteUrl,
       categories,
+      // A saved profile opens the storefront on the Free plan. (It stays
+      // hidden until then, so the Vendors page never shows an empty shop.)
+      plan_status: "active",
       ...(logoUrls[0] ? { logo_url: logoUrls[0] } : {}),
     })
     .eq("id", vendor.id);
   if (error) return { error: error.message };
+  if (vendor.plan_status !== "active") await announceVendorOpen(admin, vendor.id);
 
   revalidatePath("/vendor");
   revalidatePath("/vendors");
@@ -301,30 +304,14 @@ export async function markVendorOrderFulfilled(formData: FormData): Promise<Vend
 
 // The required Vendor Pro plan. The vendor goes live once Stripe confirms
 // the subscription (app/api/webhooks/stripe-subscriptions/route.ts).
-// "Start free" in the Vendor portal: one of the first 100 Founding Vendor
-// spots. The database function checks they qualify and that spots are left.
-export async function claimFreeVendorSpot() {
-  const owned = await ownVendor();
-  if (!owned.ok) {
-    redirect(`/login?next=${encodeURIComponent("/vendor")}&error=${encodeURIComponent(owned.error)}`);
-  }
-  const { data: number, error } = await owned.admin.rpc("claim_vendor_founding_spot", { p_vendor: owned.vendor.id });
-  if (error) console.error("[vendor founding] claim failed", { vendorId: owned.vendor.id, message: error.message });
-  revalidatePath("/vendor");
-  revalidatePath("/vendors");
-  redirect(typeof number === "number" ? "/vendor?plan=free" : "/vendor?plan=unavailable");
-}
-
 export async function startVendorPlanCheckout() {
   const owned = await ownVendor();
   if (!owned.ok) {
     redirect(`/login?next=${encodeURIComponent("/vendor")}&error=${encodeURIComponent(owned.error)}`);
   }
   const { vendor, user } = owned;
-  // Founding Vendors are "active" without a subscription (free until their
-  // first sale); they can start the plan. Anyone else active already has it.
-  const onFreeOffer = vendor.founding_number !== null && !vendor.plan_subscription_id;
-  if (vendor.plan_status === "active" && !onFreeOffer) redirect("/vendor");
+  // Already on Pro: a second checkout would bill them twice.
+  if (vendor.plan_subscription_id) redirect("/vendor#plan");
 
   const siteUrl = siteOrigin();
   const session = await stripe.checkout.sessions.create({
@@ -335,11 +322,11 @@ export async function startVendorPlanCheckout() {
       {
         price_data: {
           currency: "usd",
-          unit_amount: VENDOR_PLAN.priceCents,
+          unit_amount: VENDOR_PLANS.pro.priceCents,
           recurring: { interval: "month" },
           product_data: {
-            name: `Fyby ${VENDOR_PLAN.label}`,
-            description: `List your products and services on Fyby. ${VENDOR_RATE_PERCENT}% per sale. ${VENDOR_BUYER_NOTE}`,
+            name: `Fyby ${VENDOR_PLANS.pro.label}`,
+            description: `Fyby keeps ${vendorRatePercent("pro")}% of each sale instead of ${vendorRatePercent("free")}%. Cancel any time. ${VENDOR_BUYER_NOTE}`,
           },
         },
         quantity: 1,
@@ -384,12 +371,11 @@ export async function startVendorCheckout(formData: FormData) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   const { data: product } = await admin
     .from("vendor_products")
     .select(
-      "id, title, kind, price_cents, shipping_cents, image_urls, active, frozen, is_pod, pod_product_key, pod_color, design_url, vendor_id, vendors ( id, user_id, business_name, stripe_account_id, plan_status, is_active )"
+      "id, title, kind, price_cents, shipping_cents, image_urls, active, frozen, is_pod, pod_product_key, pod_color, design_url, vendor_id, vendors ( id, user_id, business_name, stripe_account_id, plan_status, plan_subscription_id, is_active )"
     )
     .eq("id", productId)
     .maybeSingle();
@@ -426,7 +412,7 @@ export async function startVendorCheckout(formData: FormData) {
     const podQty = quantity;
     const unitRetailCents = variantPriceCents(product.price_cents, key, color, variant);
     const shipCents = merchShippingCents(key, podQty);
-    const podSplit = vendorPodSplit(unitRetailCents, variant.costCents, podQty);
+    const podSplit = vendorPodSplit(vendorTier(vendor), unitRetailCents, variant.costCents, podQty);
     const siteUrlPod = siteOrigin();
 
     const podSession = await stripe.checkout.sessions.create({
@@ -482,7 +468,7 @@ export async function startVendorCheckout(formData: FormData) {
   }
 
   const qty = quantity;
-  const split = vendorSplit(product.price_cents, qty, product.shipping_cents);
+  const split = vendorSplit(vendorTier(vendor), product.price_cents, qty, product.shipping_cents);
   const siteUrl = siteOrigin();
 
   const session = await stripe.checkout.sessions.create({
@@ -568,7 +554,6 @@ export async function requestVendorBooking(formData: FormData) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   const { data: product } = await admin
     .from("vendor_products")
@@ -769,7 +754,7 @@ export async function startBookingPayment(formData: FormData) {
   const { data: booking } = await admin
     .from("vendor_bookings")
     .select(
-      "id, status, product_title, final_price_cents, listed_price_cents, requested_date, requested_time, buyer_email, vendor_id, vendors ( id, business_name, stripe_account_id, plan_status, is_active )"
+      "id, status, product_title, final_price_cents, listed_price_cents, requested_date, requested_time, buyer_email, vendor_id, vendors ( id, business_name, stripe_account_id, plan_status, plan_subscription_id, is_active )"
     )
     .eq("pay_token", token)
     .maybeSingle();
@@ -783,7 +768,7 @@ export async function startBookingPayment(formData: FormData) {
   }
 
   const priceCents = booking.final_price_cents ?? booking.listed_price_cents;
-  const split = vendorSplit(priceCents, 1, 0);
+  const split = vendorSplit(vendorTier(vendor), priceCents, 1, 0);
   const siteUrl = siteOrigin();
 
   const session = await stripe.checkout.sessions.create({

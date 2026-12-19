@@ -5,8 +5,8 @@ import FybyLogo, { FybyWordmark } from "@/app/FybyLogo";
 import PasswordInput from "@/app/PasswordInput";
 import { isRadioEnabled } from "@/lib/radio";
 import { createClient } from "@/lib/supabase/server";
-import { FOUNDING, formatPlanPrice, VENDOR_FOUNDING, VENDOR_PLAN } from "@/lib/plans";
-import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT } from "@/lib/vendors";
+import { FOUNDING, VENDOR_PLANS, formatPlanPrice, formatWholeDollars, vendorRatePercent } from "@/lib/plans";
+import { VENDOR_BUYER_NOTE } from "@/lib/vendors";
 import { getT } from "@/lib/i18n/server";
 import LanguageMenu from "@/app/LanguageMenu";
 
@@ -39,8 +39,6 @@ export default async function SignupPage({
   if (user && wantsVendor) redirect("/vendor");
 
   const { data: spotsLeft } = await supabase.rpc("founding_spots_left");
-  const { data: vendorSpotsLeft } = await supabase.rpc("vendor_founding_spots_left");
-  const vendorFree = typeof vendorSpotsLeft === "number" && vendorSpotsLeft > 0;
   const foundingOpen = typeof spotsLeft === "number" && spotsLeft > 0;
 
   return (
@@ -150,14 +148,11 @@ export default async function SignupPage({
         <div className="border border-flame/30 bg-flame/5 rounded-lg px-4 py-3 font-mono text-xs text-paper/70 flex flex-col gap-1.5">
           <p className="text-flame">🛍️ Vendors: sell your products and services on Fyby</p>
           <p>
-            Photographers, caterers, DJs, clothing brands, studios and more. {formatPlanPrice(VENDOR_PLAN.priceCents)}/month
-            Vendor Pro plan + {VENDOR_RATE_PERCENT}% per sale. No listing, storage or fulfillment fees.
+            Photographers, caterers, DJs, clothing brands, studios and more. No listing, storage or fulfillment fees.
           </p>
-          {vendorFree && (
-            <p className="text-gold">
-              {`First ${VENDOR_FOUNDING.spots} vendors: no monthly fee until your first sale. ${vendorSpotsLeft} free spots left.`}
-            </p>
-          )}
+          <p className="text-gold">
+            {`Free to join: no monthly fee, and Fyby keeps ${vendorRatePercent("free")}% only when you sell. Or pay ${formatWholeDollars(VENDOR_PLANS.pro.priceCents)} a month and it drops to ${vendorRatePercent("pro")}%.`}
+          </p>
           <p className="text-paper">{VENDOR_BUYER_NOTE}</p>
         </div>
 

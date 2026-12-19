@@ -383,6 +383,7 @@ export async function sendVendorLiveEmail({
   stripeConnected,
   profileDone,
   hasListings,
+  freeRate,
 }: {
   to: string;
   businessName: string;
@@ -391,20 +392,21 @@ export async function sendVendorLiveEmail({
   stripeConnected: boolean;
   profileDone: boolean;
   hasListings: boolean;
+  freeRate: number;
 }): Promise<SendResult> {
   const item = (done: boolean, text: string) =>
     `<li style="margin: 6px 0;">${done ? "✅" : "⬜"} ${text}</li>`;
   const allDone = stripeConnected && profileDone && hasListings;
   const html = `
     <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
-      <h1 style="font-size: 20px; margin-bottom: 8px;">Your Fyby vendor account is set up 🎉</h1>
+      <img src="https://getfyby.com/apple-icon.png" alt="Fyby" width="72" height="72" style="border-radius: 14px; display: block; margin: 0 0 20px;" />
+      <h1 style="font-size: 20px; margin-bottom: 8px;">Your Fyby storefront is open 🎉</h1>
       <p style="font-size: 15px; line-height: 1.5;">
-        Welcome, <strong>${escapeHtml(businessName || "vendor")}</strong>! Your Vendor Pro plan is active, so your page
-        is live on Fyby Vendors and on the Fyby advertising page.
+        Welcome, <strong>${escapeHtml(businessName || "vendor")}</strong>! Your page is now on Fyby Vendors. You're on the
+        Free plan: no monthly fee, and Fyby keeps ${freeRate}% of each sale.
       </p>
       <p style="font-size: 15px; line-height: 1.5; margin-bottom: 4px;"><strong>Your checklist</strong></p>
       <ul style="font-size: 15px; line-height: 1.4; padding-left: 4px; list-style: none; margin-top: 0;">
-        ${item(true, "Vendor Pro plan active")}
         ${item(stripeConnected, "Connect Stripe so you get paid")}
         ${item(profileDone, "Fill in your profile: what you do, your city and your website link")}
         ${item(hasListings, "Add your first product or service with photos")}
@@ -426,53 +428,15 @@ export async function sendVendorLiveEmail({
         Log in at getfyby.com with the email and password you signed up with; you'll land in your Vendor portal.
         Your public page: <a href="${pageUrl}" style="color: #555;">${pageUrl}</a>
       </p>
+      <p style="font-size: 15px;">The Fyby Team</p>
     </div>
   `;
-  return send(to, "Your Fyby vendor account is set up", html);
+  return send(to, "Your Fyby storefront is open", html, { replyTo: WELCOME_REPLY_TO });
 }
 
 // Fyby Vendors — request-then-pay bookings (lib/vendorBookings.ts,
 // app/actions/vendors.ts). A fan requested a service; tell the vendor so
 // they can accept (and the fan then pays) or decline.
-// A Founding Vendor's first sale (lib/vendorFounding.ts): their free period
-// ends on `endsOn` unless they start Vendor Pro.
-export async function sendVendorFirstSaleEmail({
-  to,
-  businessName,
-  price,
-  endsOn,
-  planUrl,
-}: {
-  to: string;
-  businessName: string;
-  price: string;
-  endsOn: string;
-  planUrl: string;
-}): Promise<SendResult> {
-  const html = `
-    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #16121a;">
-      <img src="https://getfyby.com/apple-icon.png" alt="Fyby" width="72" height="72" style="border-radius: 14px; display: block; margin: 0 0 20px;" />
-      <h1 style="font-size: 20px; margin-bottom: 8px;">You made your first sale! 🎉</h1>
-      <p style="font-size: 15px; line-height: 1.5;">
-        Congratulations${businessName ? `, <strong>${escapeHtml(businessName)}</strong>` : ""}. As a Founding Vendor, your
-        storefront was free until this moment.
-      </p>
-      <p style="font-size: 15px; line-height: 1.5;">
-        To keep it open, start Vendor Pro (${price}/month) by <strong>${endsOn}</strong>. We won't charge you automatically.
-        If you don't start the plan by then, your storefront is paused. Nothing is deleted, and you can reopen it any time by
-        starting the plan.
-      </p>
-      <p style="margin: 28px 0;">
-        <a href="${planUrl}" style="display: inline-block; background: #C9A227; color: #16121a; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: 600;">
-          Start Vendor Pro
-        </a>
-      </p>
-      <p style="font-size: 15px; line-height: 1.5;">The Fyby Team</p>
-    </div>
-  `;
-  return send(to, "You made your first sale on Fyby! 🎉", html, { replyTo: WELCOME_REPLY_TO });
-}
-
 export async function sendVendorBookingRequestEmail({
   to,
   productTitle,

@@ -189,19 +189,32 @@ export function formatFybyDay(isoDate: string): string {
 
 // ---------------------------------------------------------------------------
 // Fyby Vendors (merchants selling products and services, lib/vendors.ts).
-// One plan, required to go live: priced under Amazon's Professional seller
-// plan ($39.99/mo + typically 8-15% referral fee, before fulfillment fees).
-// Vendors keep everything else, and the buyer pays shipping and sales tax.
-export const VENDOR_PLAN = {
-  label: "Vendor Pro",
-  priceCents: 2500,
-  rateBps: 1200,
+// Two plans. Every vendor starts on Free: no monthly fee, no card, so nobody
+// pays before they earn. Vendor Pro swaps a monthly fee for a lower cut, and
+// pays for itself once monthly sales pass VENDOR_PRO_BREAK_EVEN_CENTS. Fyby
+// pays card processing out of its cut on both, so don't go much under 8%.
+// Vendors keep everything else; the buyer pays shipping and sales tax.
+export const VENDOR_PLANS = {
+  free: { label: "Free", priceCents: 0, rateBps: 1200 },
+  pro: { label: "Vendor Pro", priceCents: 2500, rateBps: 800 },
 } as const;
 
-// Founding Vendors: the first 100 pay nothing monthly until their first sale,
-// then have graceDays to start Vendor Pro (lib/vendorFounding.ts). The cap
-// also lives in supabase/vendor_founding.sql (two functions); change together.
-export const VENDOR_FOUNDING = {
-  spots: 100,
-  graceDays: 14,
-} as const;
+export type VendorTier = keyof typeof VENDOR_PLANS;
+
+// Pro = has a Vendor Pro subscription. Everyone else is on Free.
+export function vendorTier(vendor: { plan_subscription_id?: string | null } | null | undefined): VendorTier {
+  return vendor?.plan_subscription_id ? "pro" : "free";
+}
+
+export function vendorRatePercent(tier: VendorTier): number {
+  return VENDOR_PLANS[tier].rateBps / 100;
+}
+
+export const VENDOR_PRO_BREAK_EVEN_CENTS = Math.round(
+  (VENDOR_PLANS.pro.priceCents * 10000) / (VENDOR_PLANS.free.rateBps - VENDOR_PLANS.pro.rateBps)
+);
+
+// "$25" rather than "$25.00" for vendor copy.
+export function formatWholeDollars(cents: number): string {
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+}

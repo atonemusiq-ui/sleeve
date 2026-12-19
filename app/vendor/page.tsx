@@ -4,10 +4,16 @@ import { createClient } from "@/lib/supabase/server";
 import { askPromoPermission } from "@/lib/promoPermission";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import CollapsibleSection from "@/app/CollapsibleSection";
-import { VENDOR_FOUNDING, VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
-import { formatFreeEnds, pauseExpiredFoundingVendors, vendorFoundingSpotsLeft } from "@/lib/vendorFounding";
-import { VENDOR_BUYER_NOTE, VENDOR_RATE_PERCENT, formatCents } from "@/lib/vendors";
-import { claimFreeVendorSpot, startVendorPlanCheckout, openVendorStorefront } from "@/app/actions/vendors";
+import {
+  VENDOR_PLANS,
+  VENDOR_PRO_BREAK_EVEN_CENTS,
+  formatWholeDollars,
+  vendorRatePercent,
+  vendorTier,
+} from "@/lib/plans";
+import { stripe } from "@/lib/stripe/server";
+import { VENDOR_BUYER_NOTE, formatCents } from "@/lib/vendors";
+import { startVendorPlanCheckout, openVendorStorefront } from "@/app/actions/vendors";
 import { connectVendorStripeAccount } from "@/app/actions/stripe-connect";
 import { settleOwedToVendor } from "@/lib/stripe/owed";
 import { payoutsReady } from "@/lib/stripe/accountStatus";
@@ -22,7 +28,7 @@ export const dynamic = "force-dynamic";
 // The Vendor portal (Fyby Vendors, lib/vendors.ts): the merchant's version
 // of the artist dashboard. Same layout and sign-in, no music upload: a
 // profile with what they do and their website link, product/service
-// listings with photos, the required Vendor Pro plan, payouts and orders.
+// listings with photos, payouts, orders and their plan (Free or Vendor Pro).
 export default async function VendorPortalPage({ searchParams }: { searchParams?: { plan?: string } }) {
   const supabase = createClient();
   const {
@@ -30,11 +36,10 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
   } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent("/vendor")}`);
 
-  await pauseExpiredFoundingVendors();
   const admin = createServiceRoleClient();
   let { data: vendor } = await admin
     .from("vendors")
-    .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active, plan_subscription_id, founding_number, free_ends_at")
+    .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, plan_subscription_id, is_active")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -71,7 +76,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     const { data: created } = await admin
       .from("vendors")
       .insert({ user_id: user.id, business_name: profile.display_name ?? "" })
-      .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, is_active, plan_subscription_id, founding_number, free_ends_at")
+      .select("id, business_name, tagline, bio, logo_url, website_url, city, categories, stripe_account_id, plan_status, plan_subscription_id, is_active")
       .single();
     vendor = created;
   }
@@ -93,7 +98,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     admin
       .from("vendor_orders")
       .select(
-        "id, product_title, kind, quantity, total_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, is_pod, tracking_url, status, created_at"
+        "id, product_title, kind, quantity, total_cents, platform_fee_cents, vendor_payout_cents, buyer_email, buyer_phone, shipping_address, is_pod, tracking_url, status, created_at"
       )
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false })
@@ -101,21 +106,45 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     admin
       .from("vendor_bookings")
       .select(
-        "id, product_title, status, listed_price_cents, final_price_cents, requested_date, requested_time, location, notes, buyer_email, buyer_phone, vendor_payout_cents, created_at"
+        "id, product_title, status, listed_price_cents, final_price_cents, requested_date, requested_time, location, notes, buyer_email, buyer_phone, platform_fee_cents, vendor_payout_cents, paid_at, created_at"
       )
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
 
-  // Founding Vendor offer (lib/vendorFounding.ts): free until the first sale.
-  const onFreeOffer = vendor.founding_number !== null && !vendor.plan_subscription_id;
-  const freeNow = onFreeOffer && vendor.plan_status === "active";
-  const freeEnds = vendor.free_ends_at ? formatFreeEnds(vendor.free_ends_at) : null;
-  const hasSold =
-    (orders ?? []).length > 0 || (bookings ?? []).some((b) => b.status === "paid" || b.status === "fulfilled");
-  const freeSpotsLeft =
-    vendor.plan_status === "inactive" && vendor.founding_number === null && !hasSold ? await vendorFoundingSpotsLeft() : 0;
+  const tier = vendorTier(vendor);
+  const ratePercent = vendorRatePercent(tier);
+
+  // A Pro payment that didn't go through. Their rate stays put while Stripe
+  // retries; Stripe's own invoice page is where they fix the card.
+  let unpaidInvoiceUrl: string | null = null;
+  if (vendor.plan_subscription_id) {
+    try {
+      const sub = await stripe.subscriptions.retrieve(vendor.plan_subscription_id, { expand: ["latest_invoice"] });
+      const invoice = sub.latest_invoice;
+      if (sub.status === "past_due" && invoice && typeof invoice !== "string") {
+        unpaidInvoiceUrl = invoice.hosted_invoice_url ?? null;
+      }
+    } catch (err: any) {
+      console.error("[vendor portal] couldn't read the Vendor Pro subscription", err?.message);
+    }
+  }
+
+  // What Vendor Pro would have saved a Free vendor over the last 30 days:
+  // the fees they paid, minus the same sales at the Pro rate, minus its price.
+  const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const recentFees =
+    (orders ?? [])
+      .filter((o) => o.status !== "refunded" && o.status !== "print_failed" && new Date(o.created_at).getTime() > since)
+      .reduce((sum, o) => sum + (o.platform_fee_cents ?? 0), 0) +
+    (bookings ?? [])
+      .filter((b) => b.paid_at && b.status !== "refunded" && new Date(b.paid_at).getTime() > since)
+      .reduce((sum, b) => sum + (b.platform_fee_cents ?? 0), 0);
+  const proWouldSaveCents =
+    tier === "free"
+      ? Math.round(recentFees * (1 - VENDOR_PLANS.pro.rateBps / VENDOR_PLANS.free.rateBps)) - VENDOR_PLANS.pro.priceCents
+      : 0;
 
   const live = vendor.plan_status === "active" && vendor.is_active;
   const earnedCents = (orders ?? [])
@@ -133,7 +162,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
           <p className="font-mono text-xs uppercase tracking-[0.25em] text-flame">Vendor portal</p>
           <h1 className="font-display text-3xl text-gold mt-1">{vendor.business_name || "Your business"}</h1>
           <p className="font-mono text-xs text-paper/60 mt-1">
-            {live ? "● Live on Fyby Vendors" : "○ Not live yet — finish the steps below"}
+            {live ? "● Live on Fyby Vendors" : "○ Not open yet. Save your business profile below to open."}
           </p>
         </div>
         <div className="flex gap-3 font-mono text-xs">
@@ -153,19 +182,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
 
       {searchParams?.plan === "success" && (
         <p role="status" className="font-mono text-sm text-forest border border-forest/40 bg-forest/10 rounded px-4 py-3 mb-8">
-          ✓ Welcome to {VENDOR_PLAN.label}! Your plan is being activated — refresh in a few seconds if it still says
-          not live.
-        </p>
-      )}
-
-      {searchParams?.plan === "free" && freeNow && (
-        <p role="status" className="font-mono text-sm text-forest border border-forest/40 bg-forest/10 rounded px-4 py-3 mb-8">
-          ✓ You&apos;re a Founding Vendor. Your storefront is open, with no monthly fee until your first sale.
-        </p>
-      )}
-      {searchParams?.plan === "unavailable" && !live && (
-        <p role="alert" className="font-mono text-sm text-rust border border-rust/40 rounded px-4 py-3 mb-8">
-          A free spot isn&apos;t available for this account. You can start Vendor Pro below to open your storefront.
+          ✓ Welcome to {VENDOR_PLANS.pro.label}! If your plan below still says Free, refresh in a few seconds.
         </p>
       )}
 
@@ -179,13 +196,9 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
           steps. Each check reads the real account state. */}
       {(() => {
         const steps = [
-          { done: vendor.plan_status === "active", label: freeSpotsLeft > 0 ? "Start free" : "Start your Vendor Pro plan", href: "#plan" },
+          { done: live, label: "Save your business profile to open your storefront (free)", href: "#profile" },
           { done: Boolean(vendor.stripe_account_id), label: "Connect Stripe to get paid", href: "#payouts" },
-          {
-            done: Boolean(vendor.business_name && vendor.tagline && vendor.city && vendor.categories?.length),
-            label: "Fill in your profile (name, tagline, city, what you do)",
-            href: "#profile",
-          },
+          { done: Boolean(vendor.tagline && vendor.city), label: "Add your tagline and city", href: "#profile" },
           { done: Boolean(vendor.logo_url), label: "Upload your logo", href: "#profile" },
           { done: Boolean(vendor.website_url), label: "Add your website link", href: "#profile" },
           { done: (products ?? []).length > 0, label: "Add your first product or service", href: "#products" },
@@ -217,78 +230,14 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
         );
       })()}
 
-      {/* Step 1: plan */}
-      <section id="plan" className="border border-flame/40 rounded-lg px-6 py-5 mb-6 bg-flame/5 scroll-mt-24">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg text-flame">
-              1. {VENDOR_PLAN.label} — {formatPlanPrice(VENDOR_PLAN.priceCents)}/month
-            </h2>
-            <p className="font-mono text-xs text-paper/70 mt-1 max-w-2xl">
-              Required to sell and to be listed on the Vendors page and the Fyby advertising page. Fyby takes{" "}
-              {VENDOR_RATE_PERCENT}% of each sale (Amazon charges $39.99/month plus up to 15%). No listing, storage or
-              fulfillment fees. {VENDOR_BUYER_NOTE}
-            </p>
-          </div>
-          {freeSpotsLeft > 0 ? (
-            <div className="flex flex-col items-start sm:items-end gap-2">
-              <form action={claimFreeVendorSpot}>
-                <button className="font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
-                  Start free
-                </button>
-              </form>
-              <span className="font-mono text-[11px] text-paper/60">No card needed</span>
-            </div>
-          ) : freeNow ? (
-            <div className="flex flex-col items-start sm:items-end gap-2">
-              <span className="font-mono text-xs text-forest">
-                {freeEnds ? "✓ Open" : "✓ Free until your first sale"}
-              </span>
-              {freeEnds && (
-                <form action={startVendorPlanCheckout}>
-                  <button className="font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
-                    Start Vendor Pro
-                  </button>
-                </form>
-              )}
-            </div>
-          ) : vendor.plan_status === "active" ? (
-            <div className="flex flex-col items-end gap-2">
-              <span className="font-mono text-xs text-forest">✓ Active</span>
-              <CancelVendorPlanButton />
-            </div>
-          ) : (
-            <form action={startVendorPlanCheckout}>
-              <button className="font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
-                {vendor.plan_status === "past_due" ? "Update payment" : "Start Vendor Pro"}
-              </button>
-            </form>
-          )}
-        </div>
-        {freeSpotsLeft > 0 && (
-          <p className="text-sm text-gold mt-3">
-            {`The first ${VENDOR_FOUNDING.spots} vendors pay no monthly fee until their first sale. ${freeSpotsLeft} free spots left. After your first sale you have ${VENDOR_FOUNDING.graceDays} days to start Vendor Pro. We never charge you automatically.`}
-          </p>
-        )}
-        {freeNow && !freeEnds && (
-          <p className="text-sm text-gold mt-3">
-            {`You pay no monthly fee until your first sale. After that you have ${VENDOR_FOUNDING.graceDays} days to start Vendor Pro. We never charge you automatically.`}
-          </p>
-        )}
-        {freeNow && freeEnds && (
-          <p className="text-sm text-gold mt-3">
-            {`🎉 You made your first sale! Start Vendor Pro by ${freeEnds} to keep your storefront open.`}
-          </p>
-        )}
-        {onFreeOffer && !freeNow && freeEnds && (
-          <p className="font-mono text-xs text-rust mt-3">
-            {`Your free period ended ${freeEnds}, so your storefront is paused. Start Vendor Pro to reopen it. Nothing was deleted.`}
-          </p>
-        )}
-        {vendor.plan_status === "past_due" && (
-          <p className="font-mono text-xs text-rust mt-3">Your last payment didn&apos;t go through. Update it to stay live.</p>
-        )}
-      </section>
+      <CollapsibleSection
+        id="profile"
+        title="1. Your business profile"
+        description="Save this to open your storefront. Your website link also appears on the Fyby advertising page."
+        defaultOpen={!vendor.categories?.length}
+      >
+        <VendorProfileForm vendor={vendor as any} />
+      </CollapsibleSection>
 
       {/* Step 2: payouts */}
       <section id="payouts" className="border border-paper/15 rounded-lg px-6 py-5 mb-6 bg-paper/5 scroll-mt-24">
@@ -297,7 +246,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
             <h2 className="font-display text-lg">2. Get paid</h2>
             <p className="font-mono text-xs text-paper/60 mt-1 max-w-2xl">
               Connect Stripe so your earnings land in your bank (or a debit card, including Cash App or Chime cards).
-              You get the sale price minus {VENDOR_RATE_PERCENT}%, plus the shipping the customer paid.
+              You get the sale price minus {ratePercent}%, plus the shipping the customer paid.
             </p>
           </div>
           <form action={connectVendorStripeAccount}>
@@ -312,28 +261,64 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
       </section>
 
       <CollapsibleSection
-        id="profile"
-        title="3. Your business profile"
-        description="What you do, where you are, and your website link. Your link also appears on the Fyby advertising page."
-        defaultOpen={!vendor.categories?.length}
-      >
-        <VendorProfileForm vendor={vendor as any} />
-      </CollapsibleSection>
-
-      <CollapsibleSection
         id="products"
-        title="4. Products & services"
+        title="3. Products & services"
         description="Add photos and a price. Products ship (you set the shipping price); services are booked and you contact the customer."
         defaultOpen
       >
-        <VendorProductManager vendorId={vendor.id} products={(products ?? []) as any} />
+        <VendorProductManager vendorId={vendor.id} tier={tier} products={(products ?? []) as any} />
       </CollapsibleSection>
+
+      {/* Free or Vendor Pro. Nobody has to choose: everyone starts on Free. */}
+      <section id="plan" className="border border-flame/40 rounded-lg px-6 py-5 mb-6 bg-flame/5 scroll-mt-24">
+        <h2 className="font-display text-lg text-flame">Your plan</h2>
+        <p className="font-mono text-xs text-paper/70 mt-1 max-w-2xl">
+          {`Vendor Pro pays for itself once you sell more than ${formatWholeDollars(VENDOR_PRO_BREAK_EVEN_CENTS)} a month. Card processing is included on both plans, and there are no listing, storage or fulfillment fees.`}
+        </p>
+        {unpaidInvoiceUrl && (
+          <p className="font-mono text-xs text-rust mt-3">
+            <span>Your last Vendor Pro payment didn&apos;t go through.</span>{" "}
+            <a href={unpaidInvoiceUrl} className="underline">
+              Update your payment
+            </a>
+          </p>
+        )}
+        {proWouldSaveCents > 0 && (
+          <p className="text-sm text-gold mt-3">
+            {`On your last 30 days of sales, Vendor Pro would have saved you ${formatCents(proWouldSaveCents)}.`}
+          </p>
+        )}
+        <div className="grid sm:grid-cols-2 gap-4 mt-4">
+          <PlanCard
+            name={VENDOR_PLANS.free.label}
+            price="$0 a month"
+            rate={`Fyby keeps ${vendorRatePercent("free")}% of each sale`}
+            current={tier === "free"}
+          />
+          <PlanCard
+            name={VENDOR_PLANS.pro.label}
+            price={`${formatWholeDollars(VENDOR_PLANS.pro.priceCents)} a month`}
+            rate={`Fyby keeps ${vendorRatePercent("pro")}% of each sale`}
+            current={tier === "pro"}
+          >
+            {tier === "pro" ? (
+              <CancelVendorPlanButton />
+            ) : (
+              <form action={startVendorPlanCheckout}>
+                <button className="w-full font-mono text-sm px-4 py-2.5 rounded bg-flame text-ink font-semibold hover:opacity-90">
+                  Switch to Vendor Pro
+                </button>
+              </form>
+            )}
+          </PlanCard>
+        </div>
+      </section>
 
       <section className="border border-paper/15 rounded-lg px-6 py-5 mb-6 bg-paper/5">
         <h2 className="font-display text-lg">How selling on Fyby works</h2>
         <ul className="font-mono text-xs text-paper/70 mt-2 flex flex-col gap-1.5 max-w-3xl">
           <li>
-            • Every sale made through Fyby: Fyby keeps {VENDOR_RATE_PERCENT}% of the item price. You get the rest plus
+            • Every sale made through Fyby: Fyby keeps {ratePercent}% of the item price. You get the rest plus
             100% of the shipping the customer paid.
           </li>
           <li>• {VENDOR_BUYER_NOTE}</li>
@@ -361,6 +346,32 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
         <VendorOrders orders={(orders ?? []) as any} />
       </CollapsibleSection>
     </main>
+  );
+}
+
+function PlanCard({
+  name,
+  price,
+  rate,
+  current,
+  children,
+}: {
+  name: string;
+  price: string;
+  rate: string;
+  current: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={`flex flex-col rounded-lg border px-4 py-4 ${current ? "border-gold bg-gold/10" : "border-paper/20 bg-paper/5"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-display text-lg">{name}</h3>
+        {current && <span className="font-mono text-[11px] text-forest">✓ Your plan</span>}
+      </div>
+      <p className="text-paper mt-1">{price}</p>
+      <p className="font-mono text-xs text-paper/70 mt-1">{rate}</p>
+      {children && <div className="mt-auto pt-4">{children}</div>}
+    </div>
   );
 }
 

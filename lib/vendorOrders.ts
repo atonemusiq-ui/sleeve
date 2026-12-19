@@ -6,7 +6,6 @@ import { createNotification } from "@/lib/notifications";
 import { sendVendorOrderEmail } from "@/lib/email";
 import { formatCents } from "@/lib/vendors";
 import { siteOrigin } from "@/lib/siteUrl";
-import { recordFirstVendorSale } from "@/lib/vendorFounding";
 import { cancelPrintfulOrder, createPrintfulOrder, externalIdFor } from "@/lib/printful";
 import { MERCH_CATALOG, isMerchProductKey } from "@/lib/merchCatalog";
 
@@ -156,8 +155,6 @@ export async function handleVendorCheckout(
     });
   }
 
-  await recordFirstVendorSale(supabase, vendor.id);
-
   return { status: 200, body: { received: true } };
 }
 
@@ -305,10 +302,6 @@ async function handleVendorPodCheckout(
       portalUrl: `${siteOrigin()}/vendor#orders`,
     });
   }
-
-  // An order that couldn't be printed pays the vendor nothing, so it isn't
-  // their first sale.
-  if (status === "sent_to_printer") await recordFirstVendorSale(supabase, vendor.id);
 
   return { status: 200, body: { received: true } };
 }
