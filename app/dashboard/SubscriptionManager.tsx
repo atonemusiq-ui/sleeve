@@ -13,6 +13,8 @@ type PlanRow = {
   // The everyday price, shown crossed out when it differs.
   regularPriceCents: number;
   rateBps: number;
+  // Includes song videos (lib/songVideo/plan.ts).
+  songVideos: boolean;
   breakEvenCents: number | null;
 };
 
@@ -89,6 +91,10 @@ export default function SubscriptionManager({
               <p className="font-mono text-xs text-paper/60">
                 {(plan.rateBps / 100).toFixed(0)}% commission on every sale
               </p>
+
+              {plan.songVideos && (
+                <p className="font-mono text-xs text-paper/60">🎬 A video to post for every song</p>
+              )}
 
               {plan.breakEvenCents !== null && (
                 <p className="font-mono text-xs text-paper/40">

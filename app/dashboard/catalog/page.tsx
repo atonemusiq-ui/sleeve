@@ -7,6 +7,8 @@ import TrackList from "../TrackList";
 import VideoPremiereSection from "../VideoPremiereSection";
 import type { Contributor } from "../ContributorManager";
 import { GENRES } from "@/lib/genres";
+import { planOf } from "@/lib/plans";
+import { canUseSongVideos, songVideosFreeForNow } from "@/lib/songVideo/plan";
 
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
 
@@ -19,7 +21,8 @@ export default async function CatalogPage({
 }: {
   // ?uploaded=<trackId> is set by the upload form right after a song is
   // released, to confirm it and point the artist at it.
-  searchParams?: { uploaded?: string };
+  // ?video=<trackId> opens that song's video (from the "ready to post" email).
+  searchParams?: { uploaded?: string; video?: string };
 }) {
   const supabase = createClient();
 
@@ -151,6 +154,12 @@ export default async function CatalogPage({
   const justUploaded = searchParams?.uploaded
     ? (tracks ?? []).find((t: any) => t.id === searchParams.uploaded) ?? null
     : null;
+  const videoAccess = songVideosFreeForNow()
+    ? "free"
+    : canUseSongVideos(planOf(artist?.plan))
+      ? "included"
+      : "locked";
+
   const justUploadedIsPreorder = Boolean(
     justUploaded?.release_at && new Date(justUploaded.release_at) > new Date()
   );
@@ -175,7 +184,9 @@ export default async function CatalogPage({
               <span className="text-paper">&ldquo;{justUploaded.title}&rdquo;</span>{" "}
               {justUploadedIsPreorder
                 ? "is set up as a pre-order. Fans can order it now, and it releases on its date."
-                : "is live on Fyby. It's highlighted below, where you can edit it, add contributors and share it."}
+                : videoAccess === "locked"
+                  ? "is live on Fyby. It's highlighted below, where you can edit it, add contributors and share it."
+                  : "is live on Fyby. We're making a video for you to post, and we'll email it to you."}
               {justUploaded.ai_disclosure === "ai_generated" && (
                 <>
                   {" "}Because it&apos;s marked 100% AI, it&apos;s also in the{" "}
@@ -265,6 +276,8 @@ export default async function CatalogPage({
           isPro={artist.plan === "pro"}
           vinylEnabled={featureOn("vinyl")}
           highlightTrackId={justUploaded?.id ?? null}
+          openVideoTrackId={searchParams?.video ?? null}
+          videoAccess={videoAccess}
           artistName={profile?.display_name ?? ""}
         />
       )}

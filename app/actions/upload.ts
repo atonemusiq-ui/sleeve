@@ -13,6 +13,7 @@ import { revalidatePath } from "next/cache";
 import { sendNewReleaseEmails } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
 import { managingLink, isLabelMember } from "@/lib/labels";
+import { queueSongVideo } from "@/lib/songVideo/queue";
 
 export type PublishTrackInput = {
   artistId: string;
@@ -261,6 +262,12 @@ export async function publishTrack(input: PublishTrackInput): Promise<PublishTra
     console.error("New-release emails failed:", mailErr?.message);
   }
 
+  // Make the song's post-ready video and email it to whoever uploaded it
+  // (lib/songVideo). Runs after this returns. Album songs wait for
+  // finishAlbumUpload(), so the video can name the album and they get one
+  // email, not one per song.
+  if (input.notifyFans !== false) queueSongVideo({ trackId: inserted.id, emailUserId: user.id });
+
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/catalog");
   revalidatePath("/dashboard/label");
@@ -348,6 +355,11 @@ export async function finishAlbumUpload(
     await admin.from("albums").delete().eq("id", album.id);
     return { error: `Adding songs to the album failed: ${linkError.message}` };
   }
+
+  // A video for every song, and one email carrying the first song's.
+  trackIds.forEach((trackId, index) =>
+    queueSongVideo({ trackId, emailUserId: index === 0 ? user.id : null, forAlbum: true })
+  );
 
   // One "new album" email to the mailing list. Best-effort.
   if ((artist as any).notify_fans_on_release !== false) {

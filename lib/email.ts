@@ -29,7 +29,13 @@ const FROM_ADDRESS = "Fyby <gifts@getfyby.com>";
 // Optional extras: a different from/reply-to (welcome emails come from
 // hello@ rather than gifts@), and scheduledAt (ISO time) to have Resend hold
 // the email and deliver it later.
-type SendOptions = { from?: string; replyTo?: string; scheduledAt?: string };
+type SendOptions = {
+  from?: string;
+  replyTo?: string;
+  scheduledAt?: string;
+  // content is base64.
+  attachments?: { filename: string; content: string }[];
+};
 
 async function send(to: string, subject: string, html: string, options: SendOptions = {}): Promise<SendResult> {
   const apiKey = process.env.RESEND_API_KEY;
@@ -56,6 +62,7 @@ async function send(to: string, subject: string, html: string, options: SendOpti
         html,
         ...(options.replyTo ? { reply_to: options.replyTo } : {}),
         ...(options.scheduledAt ? { scheduled_at: options.scheduledAt } : {}),
+        ...(options.attachments?.length ? { attachments: options.attachments } : {}),
       }),
     });
 
@@ -789,5 +796,65 @@ export async function sendArtistSetupGuideEmail({
     from: WELCOME_FROM,
     replyTo: WELCOME_REPLY_TO,
     scheduledAt,
+  });
+}
+
+// A song's video is ready (lib/songVideo): the MP4 attached, a caption to
+// paste with their buy link, and a nudge to post it.
+export async function sendSongVideoEmail({
+  to,
+  songTitle,
+  albumTitle,
+  caption,
+  downloadUrl,
+  songPageUrl,
+  video,
+  fileName,
+}: {
+  to: string;
+  songTitle: string;
+  // Set when this is the one email for a whole album upload.
+  albumTitle: string | null;
+  caption: string;
+  downloadUrl: string;
+  songPageUrl: string;
+  video: Buffer;
+  fileName: string;
+}): Promise<SendResult> {
+  const title = escapeHtml(songTitle);
+  // Resend allows 40 MB an email, but many inboxes stop at 20-25. Base64
+  // adds a third. The download button covers anything bigger.
+  const attach = video.length < 12 * 1024 * 1024;
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #16121a;">
+      <img src="https://getfyby.com/apple-icon.png" alt="Fyby" width="72" height="72" style="border-radius: 14px; display: block; margin: 0 0 20px;" />
+      <h1 style="font-size: 20px; margin: 0 0 10px;">Your video for "${title}" is ready to post 🎬</h1>
+      <p style="${P_STYLE}">
+        We made a 30-second video with your cover art and the best part of your song.${attach ? " It's attached to this email." : ""}
+        Post it today, while the song is new.
+      </p>
+      <p style="margin: 22px 0;"><a href="${downloadUrl}" style="${BUTTON_STYLE}">Download the video</a></p>
+      <p style="${P_STYLE}"><strong>How to post it</strong></p>
+      <ol style="font-size: 15px; line-height: 1.55; margin: 0 0 14px; padding-left: 20px;">
+        <li>Save the video to your phone.</li>
+        <li>Post it on Instagram, TikTok, Facebook and YouTube Shorts.</li>
+        <li>Paste the caption below. It has the link where fans buy your song.</li>
+      </ol>
+      <p style="font-size: 15px; line-height: 1.5; margin: 0 0 14px; padding: 14px 16px; background: #f5f1e8; border-radius: 8px;">${escapeHtml(caption)}</p>
+      <p style="${P_STYLE}">
+        Links in Instagram and TikTok captions can't be tapped, so put your song link in your bio or on a Story link sticker too.
+      </p>
+      ${
+        albumTitle
+          ? `<p style="${P_STYLE}">There's a video for every song on ${escapeHtml(albumTitle)}. <a href="${songPageUrl}" style="color: #8a6d12;">Get the rest in your catalog</a>.</p>`
+          : `<p style="${P_STYLE}">You can also <a href="${songPageUrl}" style="color: #8a6d12;">find it any time in your catalog</a>.</p>`
+      }
+      <p style="${P_STYLE}">The Fyby Team</p>
+    </div>
+  `;
+  return send(to, `Your video for "${songTitle.replace(/[\r\n]+/g, " ")}" is ready to post`, html, {
+    from: "Fyby <hello@getfyby.com>",
+    replyTo: WELCOME_REPLY_TO,
+    attachments: attach ? [{ filename: fileName, content: video.toString("base64") }] : undefined,
   });
 }
