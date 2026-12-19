@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { songVideosFreeForNow } from "@/lib/songVideo/plan";
 import SubscriptionManager from "../SubscriptionManager";
 import {
   FOUNDING,
@@ -52,6 +53,7 @@ export default async function SubscriptionPage() {
       priceCents,
       regularPriceCents: PLANS[key].priceCents,
       rateBps: PLANS[key].rateBps,
+      songVideos: key !== "free" || songVideosFreeForNow(),
       breakEvenCents: breakEvenCentsPerMonth(key, priceCents),
     };
   });
@@ -66,7 +68,9 @@ export default async function SubscriptionPage() {
         <h1 className="font-display text-3xl text-gold mt-2">Subscription</h1>
 
         <p className="font-mono text-xs text-paper/50 mt-2">
-          A plan buys down Fyby&apos;s commission on every sale -- it doesn&apos;t add features on top of it.
+          {songVideosFreeForNow()
+            ? "A plan lowers Fyby's commission on every sale. Song videos are free for every artist right now. After launch, they come with the Artist and Pro plans."
+            : "A plan lowers Fyby's commission on every sale and includes song videos."}
         </p>
       </header>
 

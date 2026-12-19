@@ -72,6 +72,8 @@ export default function TrackList({
   isPro = false,
   vinylEnabled = true,
   highlightTrackId = null,
+  openVideoTrackId = null,
+  videoAccess = "locked",
   artistName = "",
 }: {
   tracks: Track[];
@@ -84,15 +86,18 @@ export default function TrackList({
   vinylEnabled?: boolean;
   // The song the artist just uploaded: scrolled into view and highlighted.
   highlightTrackId?: string | null;
-  // Shown on the share-snippet video (ShareSnippetPanel.tsx).
+  // From the "your video is ready" email: this song's video panel starts open.
+  openVideoTrackId?: string | null;
+  // Who can use song videos (lib/songVideo/plan.ts).
+  videoAccess?: "free" | "included" | "locked";
+  // Used in the song video's caption (ShareSnippetPanel.tsx).
   artistName?: string;
 }) {
+  const scrollToId = highlightTrackId ?? openVideoTrackId;
   useEffect(() => {
-    if (!highlightTrackId) return;
-    document
-      .getElementById(`track-${highlightTrackId}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [highlightTrackId]);
+    if (!scrollToId) return;
+    document.getElementById(`track-${scrollToId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [scrollToId]);
 
   if (tracks.length === 0) return null;
 
@@ -109,6 +114,8 @@ export default function TrackList({
           isPro={isPro}
           vinylEnabled={vinylEnabled}
           highlighted={track.id === highlightTrackId}
+          videoOpen={track.id === highlightTrackId || track.id === openVideoTrackId}
+          videoAccess={videoAccess}
           artistName={artistName}
         />
       ))}
@@ -125,6 +132,8 @@ function TrackRow({
   isPro,
   vinylEnabled,
   highlighted = false,
+  videoOpen = false,
+  videoAccess,
   artistName,
 }: {
   track: Track;
@@ -135,6 +144,8 @@ function TrackRow({
   isPro: boolean;
   vinylEnabled: boolean;
   highlighted?: boolean;
+  videoOpen?: boolean;
+  videoAccess: "free" | "included" | "locked";
   artistName: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -152,7 +163,7 @@ function TrackRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEmbed, setShowEmbed] = useState(false);
-  const [showShare, setShowShare] = useState(false);
+  const [showShare, setShowShare] = useState(videoOpen);
   const [copied, setCopied] = useState(false);
   const [showVerifyForm, setShowVerifyForm] = useState(false);
   const [verifyNote, setVerifyNote] = useState(track.verification_note ?? "");
@@ -530,7 +541,7 @@ function TrackRow({
           songwriter/producer as a contributor below (with their royalty share).
         </p>
       )}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <div className="w-12 h-12 rounded bg-paper/10 flex-shrink-0 overflow-hidden">
           {track.cover_url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -541,7 +552,7 @@ function TrackRow({
             </div>
           )}
         </div>
-        <span className="font-display text-lg flex-1">
+        <span className="font-display text-lg flex-1 min-w-0">
           {track.title}
           {isPreorder(track.release_at) && (
             <span className="block font-mono text-xs text-flame mt-0.5">
@@ -550,7 +561,7 @@ function TrackRow({
           )}
         </span>
         <span className="font-mono text-forest">${(track.price_cents / 100).toFixed(2)}</span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <button
             onClick={() => setEditing(true)}
             className="font-mono text-xs px-2 py-1 rounded border border-paper/20 hover:bg-paper/10"
@@ -562,7 +573,7 @@ function TrackRow({
               onClick={() => setShowShare((v) => !v)}
               className="font-mono text-xs px-2 py-1 rounded border border-gold/40 text-gold hover:bg-gold/10"
             >
-              {showShare ? "Hide share" : "Share snippet"}
+              {showShare ? "Hide video" : "🎬 Song video"}
             </button>
           )}
           <button
@@ -583,8 +594,10 @@ function TrackRow({
           trackId={track.id}
           title={track.title}
           artistName={artistName}
-          coverUrl={track.cover_url}
           previewUrl={track.preview_url}
+          isPreorder={isPreorder(track.release_at)}
+          justUploaded={highlighted}
+          videoAccess={videoAccess}
           artistId={artistId}
           playUrl={track.playUrl}
         />

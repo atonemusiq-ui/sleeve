@@ -15,6 +15,12 @@ const nextConfig = {
     minimumCacheTTL: 60 * 60 * 24 * 31,
   },
   experimental: {
+    // Song videos (lib/songVideo): ffmpeg runs as a separate program, so keep
+    // it out of the bundle and ship it, and the fonts, with that one route.
+    serverComponentsExternalPackages: ["ffmpeg-static"],
+    outputFileTracingIncludes: {
+      "/api/song-video": ["./node_modules/ffmpeg-static/ffmpeg", "./lib/songVideo/fonts/*"],
+    },
     serverActions: {
       // Server Actions are blocked by Next's built-in same-origin check unless
       // the requesting origin is listed here. The ngrok tunnel is only needed
