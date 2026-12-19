@@ -1366,6 +1366,22 @@ create policy "artists can view licenses sold for their tracks"
 alter table contributor_payouts add column if not exists license_purchase_id uuid
   references license_purchases(id) on delete set null;
 
+-- Older databases have NOT NULLs here that block every split from recording
+-- (see fix_contributor_payouts_not_null.sql).
+alter table contributor_payouts alter column purchase_id drop not null;
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'contributor_payouts'
+      and column_name = 'amount_cents'
+  ) then
+    alter table public.contributor_payouts alter column amount_cents drop not null;
+  end if;
+end $$;
+
 -- ============================================================================
 -- Merch Booth (Phase 10): print-on-demand merch printed and shipped by
 -- Printful. An artist lists a product (one Printful catalog item in one
