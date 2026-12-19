@@ -43,7 +43,7 @@ const BACK_FILTER = [
   .map((chain) => chain.join(","))
   .join(";");
 
-const VIDEO_FILTER = [
+const videoFilter = (accent: string) => [
   // The clip, with a short fade in and out (the fade out is a fade in, reversed).
   [
     "[1:a]aformat=channel_layouts=stereo:sample_rates=44100",
@@ -54,11 +54,11 @@ const VIDEO_FILTER = [
     "areverse",
     "asplit[out][viz]",
   ],
-  // Gold sound bars.
+  // Sound bars, in the accent color.
   [
     "[viz]aformat=channel_layouts=mono",
     "volume=5",
-    "showfreqs=s=45x110:rate=25:mode=bar:ascale=cbrt:fscale=log:win_size=2048:averaging=3:colors=0xE9BE62",
+    ["showfreqs=s=45x110:rate=25:mode=bar:ascale=cbrt:fscale=log:win_size=2048:averaging=3:colors=0x", accent.slice(1)].join(""),
     "scale=900:110:flags=neighbor",
     "drawgrid=w=20:h=110:t=6:c=black@1",
     "format=rgba",
@@ -68,6 +68,42 @@ const VIDEO_FILTER = [
 ]
   .map((chain) => chain.join(","))
   .join(";");
+
+// The pulse (and the gold accents in the text) when a cover has no strong
+// color of its own.
+const GOLD = "#E9BE62";
+
+// Picks the pulse color from the cover, so every song's video looks like its
+// own artwork: the most common strong hue, brightened enough to read on the
+// dark background. px is small raw RGB.
+export function accentFromPixels(px: Buffer): string {
+  const bins = Array.from({ length: 24 }, () => ({ weight: 0, x: 0, y: 0, sat: 0 }));
+  for (let i = 0; i + 2 < px.length; i += 3) {
+    const [r, g, b] = [px[i] / 255, px[i + 1] / 255, px[i + 2] / 255];
+    const max = Math.max(r, g, b);
+    const chroma = max - Math.min(r, g, b);
+    if (max < 0.25 || chroma < 0.15) continue;
+    const hue =
+      (max === r ? ((g - b) / chroma + 6) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4) * 60;
+    const bin = bins[Math.floor(hue / 15) % 24];
+    const weight = chroma * max;
+    bin.weight += weight;
+    bin.x += Math.cos((hue * Math.PI) / 180) * weight;
+    bin.y += Math.sin((hue * Math.PI) / 180) * weight;
+    bin.sat += (chroma / max) * weight;
+  }
+  const best = bins.reduce((a, b) => (b.weight > a.weight ? b : a));
+  // Less than about 1% of the cover is colorful: treat it as black and white.
+  if (best.weight < (px.length / 3) * 0.004) return GOLD;
+  const hue = ((Math.atan2(best.y, best.x) * 180) / Math.PI + 360) % 360;
+  const s = Math.min(0.95, Math.max(0.6, best.sat / best.weight));
+  const l = 0.66;
+  const k = (n: number) => (n + hue / 30) % 12;
+  const channel = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return (
+    "#" + [0, 8, 4].map((n) => Math.round(channel(n) * 255).toString(16).padStart(2, "0")).join("").toUpperCase()
+  );
+}
 
 export type SongVideoText = {
   title: string;
@@ -109,7 +145,7 @@ function loadFonts() {
 }
 
 // Everything except the cover and the sound bars, on a see-through layer.
-async function drawOverlay({ title, artistName, albumTitle, isPreorder }: SongVideoText, hasCover: boolean): Promise<Buffer> {
+async function drawOverlay({ title, artistName, albumTitle, isPreorder }: SongVideoText, hasCover: boolean, accent: string): Promise<Buffer> {
   const [unbounded, fraunces, inter500, inter700] = await loadFonts();
   const titleSize = title.length <= 16 ? 92 : title.length <= 24 ? 74 : title.length <= 34 ? 70 : 60;
   const clamp = (lines: number) => ({ display: "block", lineClamp: lines, textAlign: "center" }) as const;
@@ -134,10 +170,10 @@ async function drawOverlay({ title, artistName, albumTitle, isPreorder }: SongVi
             display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
           }}
         >
-          <div style={{ display: "flex", fontSize: 38, fontWeight: 700, letterSpacing: 8, color: "#E9BE62" }}>
+          <div style={{ display: "flex", fontSize: 38, fontWeight: 700, letterSpacing: 8, color: accent }}>
             {isPreorder ? "PRE-ORDER NOW" : "NEW MUSIC"}
           </div>
-          <div style={{ display: "flex", width: 180, height: 3, background: "#E9BE62", marginTop: 20, marginBottom: 22 }} />
+          <div style={{ display: "flex", width: 180, height: 3, background: accent, marginTop: 20, marginBottom: 22 }} />
           <div style={{ ...clamp(1), fontFamily: "Fraunces", fontSize: artistName.length <= 22 ? 78 : 54, lineHeight: 1.15 }}>
             {artistName}
           </div>
@@ -171,7 +207,7 @@ async function drawOverlay({ title, artistName, albumTitle, isPreorder }: SongVi
             display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start",
           }}
         >
-          <div style={{ ...clamp(2), fontFamily: "Fraunces", fontSize: titleSize, lineHeight: 1.12, color: "#E9BE62" }}>{title}</div>
+          <div style={{ ...clamp(2), fontFamily: "Fraunces", fontSize: titleSize, lineHeight: 1.12, color: accent }}>{title}</div>
           {albumTitle && <div style={{ ...clamp(1), fontSize: 38, fontWeight: 500, marginTop: 14 }}>{`from ${albumTitle}`}</div>}
           <div
             style={{
@@ -209,7 +245,7 @@ async function ffmpeg(args: string[]) {
 
 // cover: the artwork file, or null for none. An unreadable one (HEIC, SVG...)
 // falls back to the Fyby record.
-export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover: Buffer | null): Promise<Buffer> {
+export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover: Buffer | null, accentOverride?: string): Promise<Buffer> {
   const audioFormat = audioDemuxer(audio);
   if (!audioFormat) throw new Error("The preview clip isn't an audio format we can read");
 
@@ -221,6 +257,7 @@ export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover:
     // 1. The still background: the cover blurred and darkened to fill the
     //    frame, with the sharp cover on top.
     let hasCover = false;
+    let accent = accentOverride ?? GOLD;
     const coverFormat = cover ? imageDemuxer(cover) : null;
     if (cover && coverFormat) {
       await writeFile(file("cover"), cover);
@@ -232,6 +269,10 @@ export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover:
           "-frames:v", "1", "-f", "image2", "-c:v", "png", file("back.png"),
         ]);
         hasCover = true;
+        if (!accentOverride) {
+          await ffmpeg(["-f", coverFormat, "-i", file("cover"), "-vf", "scale=96:96:flags=area", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", file("px")]);
+          accent = accentFromPixels(await readFile(file("px")));
+        }
       } catch (err: any) {
         console.error("[song video] cover couldn't be read, using the Fyby record:", String(err?.stderr || err?.message).slice(0, 300));
       }
@@ -241,7 +282,7 @@ export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover:
     }
 
     // 2. Lay the text and logo over it: one finished still.
-    await writeFile(file("overlay.png"), await drawOverlay(text, hasCover));
+    await writeFile(file("overlay.png"), await drawOverlay(text, hasCover, accent));
     await ffmpeg([
       "-i", file("back.png"), "-i", file("overlay.png"),
       "-filter_complex", "[0:v][1:v]overlay=0:0,format=rgb24",
@@ -254,7 +295,7 @@ export async function renderSongVideo(text: SongVideoText, audio: Buffer, cover:
       "-loop", "1", "-framerate", "25", "-f", "png_pipe", "-i", file("still.png"),
       "-t", String(VIDEO_SECONDS), "-f", audioFormat, "-i", file("audio"),
       "-filter_complex",
-      VIDEO_FILTER,
+      videoFilter(accent),
       "-map", "[v]", "-map", "[out]",
       "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "23", "-profile:v", "high", "-r", "25", "-g", "50",
       "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", "-f", "mp4", file("out.mp4"),

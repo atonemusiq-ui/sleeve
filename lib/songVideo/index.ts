@@ -12,7 +12,7 @@ import { renderSongVideo } from "@/lib/songVideo/render";
 // the cover, title or snippet simply leads to a new one.
 
 const BUCKET = "track-previews";
-const LAYOUT_VERSION = 1;
+const LAYOUT_VERSION = 2;
 const MAX_INPUT_BYTES = 40 * 1024 * 1024;
 
 export type SongForVideo = {
