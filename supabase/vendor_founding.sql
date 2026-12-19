@@ -1,5 +1,5 @@
 -- NOT IN USE. This offer was replaced by the Free / Vendor Pro plans
--- (lib/plans.ts VENDOR_PLANS) before anyone claimed a spot. The columns and
+-- (lib/plans.ts VENDOR_PLANS). The one vendor who claimed a spot is simply on Free now. The columns and
 -- functions exist on the live database but nothing in the app reads them.
 -- ============================================================================
 -- Founding Vendors: the first 100 vendors sell free until their first sale.
