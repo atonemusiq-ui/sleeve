@@ -80,6 +80,28 @@ export default function ArtistAgreementPage() {
         </section>
 
         <section>
+          <h2>4a. Promotional use of your name, photos and music</h2>
+          <p>
+            You give Fyby permission to feature your artist name, the profile and gallery photos and
+            cover art you upload, and clips of up to 30 seconds of your songs in ads and social posts
+            that promote you, your music or Fyby. This permission is non-exclusive, worldwide and
+            unpaid. We won&apos;t invent quotes from you, change your photos in a misleading way, or
+            use them to promote other companies&apos; products. You confirm you have the rights to the
+            photos and music you upload, including permission from anyone else shown in a photo.
+          </p>
+          <p>
+            You can opt out at any time by emailing admin@getfyby.com. We&apos;ll stop using your
+            material in new promotions and take down posts we control within 7 days. We can&apos;t
+            recall copies other people have already shared. Opting out doesn&apos;t affect your sales
+            or your account.
+          </p>
+          <p>
+            If you joined before this section was added, we&apos;ll ask for your yes before featuring
+            you.
+          </p>
+        </section>
+
+        <section>
           <h2>5. Your warranties as an Artist</h2>
           <p>By uploading and listing music for sale, you confirm that:</p>
           <ul>
@@ -164,5 +186,5 @@ export default function ArtistAgreementPage() {
   );
 }
 
-const LAST_UPDATED = "September 2026";
+const LAST_UPDATED = "December 2026";
 const CONTACT_EMAIL = "support@getfyby.com";
