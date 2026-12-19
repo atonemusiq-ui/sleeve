@@ -49,13 +49,14 @@ export default function TermsPage() {
           <ul>
             <li>Fans pay the listed price for a track or album, processed securely by Stripe.</li>
             <li>
-              Artists keep 80% of each sale; Fyby retains a 20% platform fee. This split is fixed
-              and applies to every sale unless we announce a change in advance.
+              Artists keep 85% of each sale on the Free plan, 90% on the Artist plan and 95% on the
+              Pro plan; Fyby retains the rest as its platform fee. We&apos;ll announce any change in
+              advance.
             </li>
             <li>
               If an Artist has added contributors (co-writers, producers, etc.) with royalty
               splits on a track, each contributor&apos;s share is calculated against the
-              Artist&apos;s 80% — not the total sale price — and is either paid automatically via
+              Artist&apos;s share — not the total sale price — and is either paid automatically via
               Stripe (once the contributor connects a payout account) or tracked as owed until the
               Artist marks it paid.
             </li>
@@ -165,6 +166,17 @@ export default function TermsPage() {
         </section>
 
         <section>
+          <h2>10a. Featuring you in Fyby&apos;s ads</h2>
+          <p>
+            If you have an artist page or vendor storefront, we&apos;ll ask whether Fyby may use your
+            name or business name, the photos, logo and cover art you upload, and song clips of up to
+            30 seconds in ads and social posts that promote you or Fyby. This is optional and unpaid.
+            We only feature you if you say yes, and you can change your answer at any time at
+            getfyby.com/promo-permission.
+          </p>
+        </section>
+
+        <section>
           <h2>11. Changes to these Terms</h2>
           <p>
             We may update these Terms from time to time. If we make material changes, we&apos;ll
@@ -195,7 +207,7 @@ export default function TermsPage() {
   );
 }
 
-const LAST_UPDATED = "September 2026";
+const LAST_UPDATED = "December 2026";
 // TODO: point this at a real support inbox before relying on these pages —
 // using the founder's personal address as a placeholder for now rather than
 // inventing a domain that doesn't exist yet.

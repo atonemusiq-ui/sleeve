@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { askPromoPermission } from "@/lib/promoPermission";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import CollapsibleSection from "@/app/CollapsibleSection";
 import { VENDOR_FOUNDING, VENDOR_PLAN, formatPlanPrice } from "@/lib/plans";
@@ -75,6 +76,7 @@ export default async function VendorPortalPage({ searchParams }: { searchParams?
     vendor = created;
   }
   if (!vendor) redirect("/");
+  askPromoPermission(user, "/vendor");
 
   // Orders taken before this vendor could receive payouts are paid
   // automatically once Stripe setup is finished (lib/stripe/owed.ts).

@@ -27,8 +27,9 @@ export default function ArtistAgreementPage() {
         <section>
           <h2>1. Revenue split</h2>
           <p>
-            You keep 80% of every sale of your music on Fyby; Fyby retains a 20% platform fee.
-            This is the same split for every Artist and every sale, and applies whether the buyer
+            You keep 85% of every sale of your music on the Free plan, 90% on the Artist plan and
+            95% on the Pro plan; Fyby retains the rest as its platform fee. Your split applies
+            whether the buyer
             purchases a single track, a bundled album, or through an embedded buy widget on your
             own site.
           </p>
@@ -40,7 +41,7 @@ export default function ArtistAgreementPage() {
             <li>
               You can add contributors (co-writers, producers, or other collaborators) to a track
               and assign each one a percentage. Contributor percentages are calculated against
-              your 80% share, not the total sale price, and cannot exceed 100% of your share in
+              your share, not the total sale price, and cannot exceed 100% of your share in
               total.
             </li>
             <li>
@@ -60,7 +61,7 @@ export default function ArtistAgreementPage() {
         <section>
           <h2>3. Payouts</h2>
           <p>
-            Your 80% share is paid out via Stripe Connect once you complete Stripe&apos;s
+            Your share is paid out via Stripe Connect once you complete Stripe&apos;s
             onboarding from your dashboard. Payout timing and any minimum thresholds follow
             Stripe&apos;s standard payout schedule for your account. If a sale is refunded or
             successfully disputed after you&apos;ve been paid, Fyby may reverse the corresponding
@@ -82,7 +83,7 @@ export default function ArtistAgreementPage() {
         <section>
           <h2>4a. Promotional use of your name, photos and music</h2>
           <p>
-            You give Fyby permission to feature your artist name, the profile and gallery photos and
+            If you agree, Fyby may feature your artist name, the profile and gallery photos and
             cover art you upload, and clips of up to 30 seconds of your songs in ads and social posts
             that promote you, your music or Fyby. This permission is non-exclusive, worldwide and
             unpaid. We won&apos;t invent quotes from you, change your photos in a misleading way, or
@@ -90,14 +91,11 @@ export default function ArtistAgreementPage() {
             photos and music you upload, including permission from anyone else shown in a photo.
           </p>
           <p>
-            You can opt out at any time by emailing admin@getfyby.com. We&apos;ll stop using your
-            material in new promotions and take down posts we control within 7 days. We can&apos;t
-            recall copies other people have already shared. Opting out doesn&apos;t affect your sales
-            or your account.
-          </p>
-          <p>
-            If you joined before this section was added, we&apos;ll ask for your yes before featuring
-            you.
+            We only feature you if you&apos;ve said yes, which we ask when you set up or next open your
+            account. You can change your answer at any time at getfyby.com/promo-permission or by
+            emailing admin@getfyby.com. We&apos;ll then stop using your material in new promotions
+            and take down posts we control within 7 days. We can&apos;t recall copies other people
+            have already shared. Your answer doesn&apos;t affect your sales or your account.
           </p>
         </section>
 

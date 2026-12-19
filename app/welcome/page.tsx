@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { askPromoPermission } from "@/lib/promoPermission";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { GENRES } from "@/lib/genres";
@@ -25,6 +26,7 @@ export default async function WelcomePage({ searchParams }: { searchParams?: { s
 
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
   if (profile?.role !== "artist") redirect("/");
+  askPromoPermission(user, "/welcome");
 
   const state = await getOnboardingState(supabase, user);
   if (!state) redirect("/dashboard");

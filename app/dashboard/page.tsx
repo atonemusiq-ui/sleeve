@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { askPromoPermission } from "@/lib/promoPermission";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logout } from "@/app/actions/auth";
 import { connectStripeAccount } from "@/app/actions/stripe-connect";
@@ -48,6 +49,7 @@ export default async function DashboardPage({
   if (profile?.role !== "artist") {
     redirect("/");
   }
+  askPromoPermission(user, "/dashboard");
 
   const { data: artist } = await supabase
     .from("artists")
