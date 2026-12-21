@@ -26,6 +26,7 @@ export default function PrivacyPage() {
           <p>
             <span className="text-paper">Account information.</span> When you sign up, we collect
             your email, a display name, and (for Fans) whether you signed up to buy or to sell.
+            We also save how you heard about us, if you tell us.
             Your password is handled by Supabase Auth and is never visible to us in plain text.
           </p>
           <p>
@@ -163,6 +164,8 @@ export default function PrivacyPage() {
           <h2>5. Cookies</h2>
           <p>
             Fyby uses essential cookies to keep you signed in and to remember basic preferences.
+            One also remembers which link or website brought you here, for up to 30 days, so we
+            know how people find Fyby. If you sign up, we save that with your account.
             We don&apos;t use third-party advertising trackers or cookies.
           </p>
         </section>

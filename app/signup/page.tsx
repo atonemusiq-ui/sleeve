@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { signup } from "@/app/actions/auth";
 import FybyLogo, { FybyWordmark } from "@/app/FybyLogo";
 import PasswordInput from "@/app/PasswordInput";
+import { HEARD_FROM } from "@/lib/heardFrom";
 import { isRadioEnabled } from "@/lib/radio";
 import { createClient } from "@/lib/supabase/server";
 import { FOUNDING, VENDOR_PLANS, formatPlanPrice, formatWholeDollars, vendorRatePercent } from "@/lib/plans";
@@ -143,6 +144,30 @@ export default async function SignupPage({
             ))}
           </div>
         </fieldset>
+
+        {/* Saved as user_metadata.heard_from. Optional for people in the middle
+            of buying, so checkout stays fast. */}
+        <div>
+          <label htmlFor="heardFrom" className="block font-mono text-xs text-paper/60 mb-1">
+            {t("signup.heardFrom")}
+          </label>
+          <select
+            id="heardFrom"
+            name="heardFrom"
+            required={!cameFromBuying}
+            defaultValue=""
+            className="w-full bg-ink border border-paper/20 rounded px-3 py-2 text-paper"
+          >
+            <option value="" disabled={!cameFromBuying}>
+              {t("signup.heardFromPick")}
+            </option>
+            {HEARD_FROM.map((option) => (
+              <option key={option} value={option}>
+                {t(`signup.heardFrom_${option}`)}
+              </option>
+            ))}
+          </select>
+        </div>
 
         {/* Fyby Vendors: merchants selling products or services. */}
         <div className="border border-flame/30 bg-flame/5 rounded-lg px-4 py-3 font-mono text-xs text-paper/70 flex flex-col gap-1.5">

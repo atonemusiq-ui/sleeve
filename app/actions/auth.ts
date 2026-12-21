@@ -5,6 +5,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { SOURCE_COOKIE, parseSignupSource } from "@/lib/signupSource";
+import { parseHeardFrom } from "@/lib/heardFrom";
 import { siteOrigin } from "@/lib/siteUrl";
 import { TOO_MANY_ATTEMPTS, emailKey, ipLimit, loginLimits, withinLimits } from "@/lib/security/rateLimit";
 import { sendWelcomeEmailsOnce } from "@/lib/welcomeEmails";
@@ -44,10 +45,14 @@ export async function signup(formData: FormData) {
   // app/mic/route.ts). Saved on the account so sign-ups can be counted per
   // platform and video.
   const signupSource = parseSignupSource(cookies().get(SOURCE_COOKIE)?.value);
+  // Their own answer to "How did you hear about us?" (lib/heardFrom.ts). The
+  // form requires it, but a missing answer never blocks a sign-up here.
+  const heardFrom = parseHeardFrom(formData.get("heardFrom"));
   const metadata = {
     role,
     display_name: displayName,
     ...(signupSource ? { signup_source: signupSource } : {}),
+    ...(heardFrom ? { heard_from: heardFrom } : {}),
   };
 
   // Fans who didn't ask for a code are created already confirmed and signed

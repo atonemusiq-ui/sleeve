@@ -10,6 +10,7 @@ import {
   livePhase,
   parsePhase,
 } from "@/lib/phases";
+import { SOURCE_COOKIE, SOURCE_MAX_AGE, trackSignupSource } from "@/lib/signupSource";
 import { buildCsp, createNonce } from "@/lib/security/csp";
 import { clientIpFromHeaders, isAdminIpAllowed } from "@/lib/security/adminIp";
 
@@ -64,6 +65,36 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  // Remember what brought a new visitor here (lib/signupSource.ts), so their
+  // sign-up can be traced from any page. /mic sets its own tag. Page visits
+  // only: not background fetches, embeds on other sites, or the back office.
+  const isPageVisit =
+    request.method === "GET" &&
+    (request.headers.get("accept") ?? "").includes("text/html") &&
+    !request.headers.has("next-router-prefetch") &&
+    !/^\/(api|embed|admin|mic)(\/|$)/.test(path);
+  if (!user && isPageVisit) {
+    const source = trackSignupSource({
+      params: request.nextUrl.searchParams,
+      referrer: request.headers.get("referer"),
+      host: request.headers.get("host") ?? request.nextUrl.host,
+      saved: request.cookies.get(SOURCE_COOKIE)?.value,
+    });
+    if (source) {
+      pendingCookies.push({
+        name: SOURCE_COOKIE,
+        value: source,
+        options: {
+          maxAge: SOURCE_MAX_AGE,
+          httpOnly: true,
+          sameSite: "lax",
+          secure: request.nextUrl.protocol === "https:",
+          path: "/",
+        },
+      });
+    }
+  }
 
   // Which release phase this request sees (lib/phases.ts). The preview
   // cookie only counts for the admin account; everyone else gets the live
