@@ -113,6 +113,23 @@ function splitProportionally(totalCents: number, weights: number[]): number[] {
   return shares;
 }
 
+// Spreads an album's total fee across its tracks' amounts so the parts sum to
+// exactly `feeCents`. Rounds the running total rather than each part, so no
+// track's fee can go negative or exceed that track's own amount.
+function splitFeeAcross(feeCents: number, amounts: number[]): number[] {
+  const total = amounts.reduce((a, b) => a + b, 0);
+  if (total <= 0) return amounts.map(() => 0);
+  let amountSoFar = 0;
+  let feeSoFar = 0;
+  return amounts.map((amount) => {
+    amountSoFar += amount;
+    const feeThrough = Math.floor((feeCents * amountSoFar) / total);
+    const share = feeThrough - feeSoFar;
+    feeSoFar = feeThrough;
+    return share;
+  });
+}
+
 // Splits a track's contributor royalties out of the artist's payout for one
 // purchase. A contributor who has connected Stripe (see
 // app/contributor-onboard/[token] and app/actions/contributor-connect.ts)
@@ -284,7 +301,9 @@ async function reverseNonPurchasePayouts(supabase: Supabase, paymentIntentId: st
     .from("subscription_payouts")
     .select("id, stripe_transfer_id")
     .eq("stripe_payment_intent_id", paymentIntentId)
-    .eq("status", "paid");
+    // Unsent ones too: left as they are, lib/stripe/owed.ts would still pay
+    // the artist for a month the fan got back.
+    .in("status", ["paid", "unpaid", "failed"]);
 
   for (const payout of payouts ?? []) {
     if (payout.stripe_transfer_id) {
@@ -424,8 +443,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
+  // "completed" only means the buyer finished the checkout page. With a
+  // payment method that settles later the session arrives "unpaid", and
+  // Stripe sends async_payment_succeeded once the money is really there --
+  // so nothing is delivered or paid out until one of the two says so.
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
     const session = event.data.object as Stripe.Checkout.Session;
+
+    if (session.payment_status === "unpaid") {
+      return NextResponse.json({ received: true, note: "waiting for payment to settle" });
+    }
 
     // Fyby Engine ad campaign (app/actions/ads.ts's startAdCampaign): the
     // budget is paid, so the campaign moves to review. Nothing runs until an
@@ -957,12 +987,19 @@ export async function POST(req: Request) {
       const trackIds = albumTrackRows.map((row) => row.track_id);
       const weights = albumTrackRows.map((row) => Number((row.tracks as any)?.price_cents ?? 0));
       const amountShares = splitProportionally(Number(amountCents), weights);
+      // Fyby's cut is worked out once on the whole album, then spread across
+      // the tracks. Rounding it track by track drifted a few cents from the
+      // split the album was sold at (a $17 album paid $16.12, not $16.15).
+      const albumFybyDay = session.metadata?.fyby_day === "true";
+      const feeShares = splitFeeAcross(
+        commissionCents(Number(amountCents), purchasePlan, { fybyDay: albumFybyDay }),
+        amountShares
+      );
 
       const rows = trackIds.map((id, i) => {
         const rowAmountCents = amountShares[i];
-        const rowFybyDay = session.metadata?.fyby_day === "true";
-        const rowPlatformFeeCents = commissionCents(rowAmountCents, purchasePlan, { fybyDay: rowFybyDay });
-        const rowArtistPayoutCents = payoutCents(rowAmountCents, purchasePlan, { fybyDay: rowFybyDay });
+        const rowPlatformFeeCents = feeShares[i];
+        const rowArtistPayoutCents = rowAmountCents - rowPlatformFeeCents;
         return {
           track_id: id,
           album_id: albumId,
@@ -1158,7 +1195,7 @@ export async function POST(req: Request) {
     // lib/email.ts for what happens when RESEND_API_KEY isn't configured.
     if (giftClaimToken && giftRecipientEmail) {
       try {
-        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+        const siteUrl = siteOrigin();
         let artistName = "an artist";
         if (artistUserId) {
           const { data: artistProfile } = await supabase
@@ -1293,7 +1330,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true, note: "partial refund flagged for manual review" });
     }
 
-    const stillActive = purchases.filter((p) => p.status === "complete");
+    // "disputed" counts as active: a refund given while a dispute or inquiry
+    // is open still has to end access and reverse the payout.
+    const stillActive = purchases.filter((p) => p.status === "complete" || p.status === "disputed");
     if (stillActive.length === 0) {
       // Already handled — e.g. a dispute-lost event on this same
       // payment_intent already reversed things before this event arrived.
@@ -1371,9 +1410,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ received: true });
   }
 
-  // The dispute has a final outcome. Won: give access back. Lost (or any
-  // other closed-and-not-won outcome, e.g. "warning_closed" — treated the
-  // same, conservatively) — the funds are gone for good, so this gets the
+  // The dispute has a final outcome. Won: give access back. "warning_closed"
+  // is the same: a bank inquiry that ended without becoming a chargeback, so
+  // no money was ever taken. (If the buyer was refunded meanwhile, the
+  // charge.refunded branch already moved the rows to 'refunded', and they're
+  // left alone here.) Lost — the funds are gone for good, so this gets the
   // same refund/payout-reversal/contributor-voiding treatment as a full
   // refund above.
   //
@@ -1389,7 +1430,7 @@ export async function POST(req: Request) {
 
     const supabase = createServiceRoleClient();
 
-    if (dispute.status === "won") {
+    if (dispute.status === "won" || dispute.status === "warning_closed") {
       await setMerchDisputeStatus(supabase, paymentIntentId, false);
       await supabase
         .from("license_purchases")

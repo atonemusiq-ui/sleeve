@@ -236,13 +236,30 @@ export async function owedToVendor(vendorId: string) {
   const db = createServiceRoleClient();
   const { data } = await db
     .from("vendor_orders")
+    .select("id, status, is_pod, vendor_payout_cents, stripe_payment_intent_id, created_at")
+    .eq("vendor_id", vendorId)
+    .in("status", ["paid", "fulfilled", "sent_to_printer", "test_mode", "shipped"])
+    .is("stripe_transfer_id", null)
+    .not("stripe_payment_intent_id", "is", null)
+    .gt("vendor_payout_cents", 0);
+  // Service bookings are paid out the same way but live in their own table.
+  const { data: bookings } = await db
+    .from("vendor_bookings")
     .select("id, vendor_payout_cents, stripe_payment_intent_id, created_at")
     .eq("vendor_id", vendorId)
     .in("status", ["paid", "fulfilled"])
     .is("stripe_transfer_id", null)
     .not("stripe_payment_intent_id", "is", null)
     .gt("vendor_payout_cents", 0);
-  return ((data ?? []) as any[]).map((o) => ({
+
+  // A print-on-demand order still at "paid" hasn't been accepted by the
+  // printer yet, so it isn't owed.
+  const orders = ((data ?? []) as any[]).filter((o) => !(o.is_pod && o.status === "paid"));
+  return [
+    ...orders.map((o) => ({ ...o, table: "vendor_orders" as const })),
+    ...((bookings ?? []) as any[]).map((b) => ({ ...b, table: "vendor_bookings" as const })),
+  ].map((o) => ({
+    table: o.table as "vendor_orders" | "vendor_bookings",
     id: o.id as string,
     paymentIntentId: o.stripe_payment_intent_id as string,
     amountCents: Number(o.vendor_payout_cents),
@@ -260,12 +277,12 @@ export async function settleOwedToVendor(vendorId: string) {
   let failed = 0;
   for (const o of orders) {
     try {
-      const group = `owed_vendor_${o.id}`;
+      const group = `owed_${o.table === "vendor_bookings" ? "booking" : "vendor"}_${o.id}`;
       const existing = await stripe.transfers.list({ transfer_group: group, limit: 1 });
       const t =
         existing.data[0] ??
         (await transferArtistPayout(o.paymentIntentId, o.amountCents, account, group, `owed-vendor-${o.id}-${o.amountCents}`));
-      await db.from("vendor_orders").update({ stripe_transfer_id: t.id }).eq("id", o.id);
+      await db.from(o.table).update({ stripe_transfer_id: t.id }).eq("id", o.id);
       paid++;
     } catch (err: any) {
       console.error(`Owed vendor payout ${o.id} failed:`, err.message);

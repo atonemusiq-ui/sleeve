@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createTrackCheckoutSession } from "@/lib/checkoutSession";
+import { siteOrigin } from "@/lib/siteUrl";
 import { NextResponse } from "next/server";
 
 // The embed widget (app/embed/[trackId]/page.tsx) is designed to sit inside
@@ -14,7 +15,7 @@ import { NextResponse } from "next/server";
 // navigation has a real HTTP redirect to land on — Stripe's checkout page,
 // or back to the widget with an error.
 export async function GET(req: Request, { params }: { params: { trackId: string } }) {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(req.url).origin;
+  const siteUrl = siteOrigin();
   const widgetUrl = `${siteUrl}/embed/${params.trackId}`;
 
   const supabase = createClient();

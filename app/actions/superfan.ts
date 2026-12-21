@@ -89,7 +89,7 @@ export async function startSuperFanCheckout(formData: FormData) {
             // sold here either. See the matching note in
             // app/artists/[id]/SupportArtist.tsx.
             description:
-              "Direct monthly support for this artist — they keep 80%. Member perks are still being built and aren't included yet. Cancel any time.",
+              "Direct monthly support for this artist — they keep at least 85%. Member perks are still being built and aren't included yet. Cancel any time.",
           },
         },
         quantity: 1,

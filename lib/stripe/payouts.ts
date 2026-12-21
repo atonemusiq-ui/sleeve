@@ -19,11 +19,22 @@ export async function transferArtistPayout(
   // sale, so two catch-up runs at once can never pay the same sale twice.
   idempotencyKey?: string
 ) {
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-  const chargeId =
-    typeof paymentIntent.latest_charge === "string"
-      ? paymentIntent.latest_charge
-      : paymentIntent.latest_charge?.id;
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ["latest_charge"],
+  });
+  const charge =
+    typeof paymentIntent.latest_charge === "string" ? null : paymentIntent.latest_charge;
+  const chargeId = charge?.id;
+
+  // Catch-up payouts (lib/stripe/owed.ts) can run long after the sale. Never
+  // send a share of money the buyer got back or is disputing. Without a
+  // charge the transfer would come out of Fyby's own balance instead.
+  if (!charge || !chargeId) {
+    throw new Error(`Payment ${paymentIntentId} has no charge to pay out of.`);
+  }
+  if (charge.amount_refunded > 0 || charge.disputed) {
+    throw new Error(`Payment ${paymentIntentId} was refunded or disputed; payout needs a manual look.`);
+  }
 
   return stripe.transfers.create(
     {
