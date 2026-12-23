@@ -141,9 +141,6 @@ export async function startAlbumCheckout(formData: FormData) {
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    phone_number_collection: {
-      enabled: true,
-    },
     // See the matching comment in lib/checkoutSession.ts's
     // createTrackCheckoutSession — same Stripe Tax setup, same reasoning.
     automatic_tax: { enabled: true },

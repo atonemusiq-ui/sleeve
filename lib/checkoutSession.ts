@@ -90,9 +90,6 @@ export async function createTrackCheckoutSession(
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    phone_number_collection: {
-      enabled: true,
-    },
     // Collects sales tax on top of the listed price wherever the platform
     // has Stripe Tax registrations configured — requires Stripe Tax to be
     // turned on for this Stripe account first (Dashboard: Settings ->
