@@ -114,6 +114,7 @@ export default async function SharedSnippetPage({
             isLoggedIn={Boolean(user)}
             referredByFanId={ref}
             isPreorder={isPreorder(track.releaseAt)}
+            showGuestNote
           />
         </UnlessOwned>
       </div>

@@ -4,6 +4,18 @@ import { commissionCents, isFybyDay, payoutCents, planOf } from "@/lib/plans";
 import { trackNeedsCoverCredit } from "@/lib/coverCompliance";
 import { siteOrigin } from "@/lib/siteUrl";
 
+// Shown on Stripe's page, right by the Pay button, to buyers without an
+// account: the email they type there is where their music goes.
+export function guestCheckoutNote(item: "song" | "album") {
+  return {
+    custom_text: {
+      submit: {
+        message: `You're buying as a guest, without a Fyby account. Please enter a valid email address, because that's where we'll send your ${item}.`,
+      },
+    },
+  };
+}
+
 export type CheckoutSessionResult = { url: string } | { error: string };
 
 // Shared by app/actions/checkout.ts's startCheckout (the normal storefront
@@ -90,6 +102,7 @@ export async function createTrackCheckoutSession(
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    ...(userId ? {} : guestCheckoutNote("song")),
     // Collects sales tax on top of the listed price wherever the platform
     // has Stripe Tax registrations configured — requires Stripe Tax to be
     // turned on for this Stripe account first (Dashboard: Settings ->

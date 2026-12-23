@@ -193,6 +193,7 @@ const es: Messages = {
       "Envía una solicitud de contratación o colaboración directamente al artista; te contactará al correo que escribas abajo.",
   },
   buy: {
+    guestEmail: "No necesitas cuenta. Usa un correo válido al pagar para enviarte tu canción.",
     gift: "Es un regalo",
     sendGift: "Enviar como regalo",
   },

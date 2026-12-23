@@ -188,6 +188,7 @@ const en = {
       "Send a booking or collaboration inquiry straight to the artist — they'll reach out at the email you give below.",
   },
   buy: {
+    guestEmail: "No account needed. Use a valid email at checkout so we can send your song.",
     gift: "This is a gift",
     sendGift: "Send as a gift",
   },

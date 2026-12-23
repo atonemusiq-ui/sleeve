@@ -19,6 +19,7 @@ export default function BuyTrackForm({
   isLoggedIn,
   referredByFanId,
   isPreorder = false,
+  showGuestNote = false,
 }: {
   trackId: string;
   isLoggedIn: boolean;
@@ -26,6 +27,8 @@ export default function BuyTrackForm({
   // Sold before its release date (lib/preorder.ts) -- same checkout, the
   // button just says what the fan is getting.
   isPreorder?: boolean;
+  // On a song's own page: tell guests their song goes to the email they use.
+  showGuestNote?: boolean;
 }) {
   const [isGift, setIsGift] = useState(false);
   const t = useT();
@@ -66,6 +69,9 @@ export default function BuyTrackForm({
           ? t("store.preorder")
           : t("store.buy")}
       </button>
+      {showGuestNote && !isLoggedIn && (
+        <p className="font-mono text-[11px] text-paper/60 text-right max-w-[14rem]">{t("buy.guestEmail")}</p>
+      )}
     </form>
   );
 }

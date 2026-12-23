@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { stripe } from "@/lib/stripe/server";
 import { commissionCents, isFybyDay, payoutCents, planOf } from "@/lib/plans";
 import { trackNeedsCoverCredit } from "@/lib/coverCompliance";
-import { createTrackCheckoutSession } from "@/lib/checkoutSession";
+import { createTrackCheckoutSession, guestCheckoutNote } from "@/lib/checkoutSession";
 import { isUuid } from "@/lib/uuid";
 import { redirect } from "next/navigation";
 import { siteOrigin } from "@/lib/siteUrl";
@@ -141,6 +141,7 @@ export async function startAlbumCheckout(formData: FormData) {
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    ...(user ? {} : guestCheckoutNote("album")),
     // See the matching comment in lib/checkoutSession.ts's
     // createTrackCheckoutSession — same Stripe Tax setup, same reasoning.
     automatic_tax: { enabled: true },
