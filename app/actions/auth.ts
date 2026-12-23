@@ -179,7 +179,7 @@ async function claimPastPurchases(userId: string, email: string) {
   const { error } = await createServiceRoleClient()
     .from("purchases")
     .update({ fan_id: userId })
-    .eq("buyer_email", email)
+    .eq("buyer_email", email.trim().toLowerCase())
     .is("fan_id", null);
   if (error) {
     console.error("[signup] failed to claim past purchases by email", { userId, message: error.message });

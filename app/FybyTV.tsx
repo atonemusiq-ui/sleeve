@@ -31,7 +31,7 @@ function countdown(ms: number) {
   return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m ${s}s`;
 }
 
-export default function FybyTV({ videos, isLoggedIn }: { videos: TvVideo[]; isLoggedIn: boolean }) {
+export default function FybyTV({ videos }: { videos: TvVideo[] }) {
   const now = useNow(1000);
   const channels = useMemo(() => CHANNEL_ORDER.filter((c) => videos.some((v) => v.category === c)), [videos]);
   const [channel, setChannel] = useState<TvCategory>(channels[0] ?? "whats_new");
@@ -124,7 +124,7 @@ export default function FybyTV({ videos, isLoggedIn }: { videos: TvVideo[]; isLo
                     type="submit"
                     className="font-mono text-sm px-4 py-2.5 rounded bg-gold text-ink font-medium hover:opacity-90"
                   >
-                    {isLoggedIn ? "Buy the song" : "Log in to buy"} ${(selected.trackPriceCents / 100).toFixed(2)}
+                    Buy the song ${(selected.trackPriceCents / 100).toFixed(2)}
                   </button>
                 </form>
               )}

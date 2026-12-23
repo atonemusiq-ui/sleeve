@@ -763,6 +763,48 @@ export async function sendArtistSetupGuideEmail({
   });
 }
 
+// Someone bought a song or album without an account. The link is their
+// /success page, which hands out fresh play/download links every visit, so
+// this email is how they get back to their music.
+export async function sendGuestPurchaseEmail({
+  to,
+  itemTitle,
+  artistName,
+  isAlbum,
+  releaseDate,
+  musicUrl,
+}: {
+  to: string;
+  itemTitle: string;
+  artistName: string;
+  isAlbum: boolean;
+  // Set for a pre-order that isn't out yet.
+  releaseDate: string | null;
+  musicUrl: string;
+}): Promise<SendResult> {
+  const html = `
+    <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #16121a;">
+      <img src="https://getfyby.com/apple-icon.png" alt="Fyby" width="72" height="72" style="border-radius: 14px; display: block; margin: 0 0 20px;" />
+      <h1 style="font-size: 20px; margin: 0 0 10px;">${releaseDate ? "Your pre-order is in" : "Your music is ready"}</h1>
+      <p style="${P_STYLE}">
+        Thank you for buying <strong>${escapeHtml(itemTitle)}</strong> by <strong>${escapeHtml(artistName)}</strong>.
+        ${
+          releaseDate
+            ? `It comes out on ${escapeHtml(releaseDate)}. Come back to this link that day to play and download it.`
+            : `Play or download your ${isAlbum ? "album" : "song"} any time with the button below.`
+        }
+      </p>
+      <p style="margin: 22px 0;"><a href="${escapeHtml(musicUrl)}" style="${BUTTON_STYLE}">${releaseDate ? "See your pre-order" : "Get your music"}</a></p>
+      <p style="${P_STYLE}">Keep this email. It's your way back to your music, and the link is just for you.</p>
+      <p style="${P_STYLE}">The Fyby Team</p>
+    </div>
+  `;
+  return send(to, `Your music from Fyby: ${itemTitle.replace(/[\r\n]+/g, " ")}`, html, {
+    from: "Fyby <hello@getfyby.com>",
+    replyTo: WELCOME_REPLY_TO,
+  });
+}
+
 // A song's video is ready (lib/songVideo): the MP4 attached, a caption to
 // paste with their buy link, and a nudge to post it.
 export async function sendSongVideoEmail({

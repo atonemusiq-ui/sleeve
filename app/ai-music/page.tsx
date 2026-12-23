@@ -127,7 +127,6 @@ export default async function AiMusicPage() {
           tracks={normalizedTracks}
           startCheckout={startCheckout}
           startAlbumCheckout={startAlbumCheckout}
-          isLoggedIn={Boolean(user)}
           albumByTrackId={albumByTrackId}
           albumTrackCounts={albumTrackCounts}
           blockedTrackIds={blockedTrackIds}

@@ -145,14 +145,22 @@ export default async function SuccessPage({
 
   const admin = createServiceRoleClient();
 
-  // Checkout requires login now (see app/actions/checkout.ts), so this is
-  // normally already someone's own account — but a bookmarked /success link
-  // from before that change (or a guest checkout that slipped through)
-  // might land here logged out. Prompt them to create a free account so
-  // this purchase (and any others under the same email) shows up
-  // permanently in /library instead of only being reachable via this
-  // one-time link — see app/actions/auth.ts for the matching-by-email claim
-  // that runs on signup.
+  // Stripe keeps calling a session "paid" after a refund or chargeback, so
+  // check our own record too: this page is a guest's only way to their music,
+  // and it has to stop working when the money goes back. No rows yet just
+  // means the webhook is still on its way.
+  const intentId =
+    typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null;
+  if (intentId) {
+    const { data: rows } = await admin.from("purchases").select("status").eq("stripe_payment_intent_id", intentId);
+    if (rows && rows.length > 0 && !rows.some((r) => r.status === "complete")) {
+      return <ErrorState message="This purchase was refunded or is under review, so the music isn't available here." />;
+    }
+  }
+
+  // Buying doesn't need an account, so a guest gets their music right here.
+  // AccountPrompt offers a free account, which claims this purchase by email
+  // (app/actions/auth.ts).
   const sessionSupabase = createClient();
   const {
     data: { user },
@@ -163,7 +171,29 @@ export default async function SuccessPage({
   // bought is waiting at the top, ready to play. (?receipt=1 — linked from
   // the Library banner — shows this thank-you page instead, for sharing
   // and the artist's mailing list.)
-  if (user && !searchParams.receipt) {
+  // A guest purchase opened by someone who is logged in: add it to their
+  // library if the emails match, otherwise just show the music here (the
+  // library wouldn't have it).
+  const isGuestPurchase = !session.metadata?.fan_id;
+  let inLibrary = !isGuestPurchase;
+  if (user && isGuestPurchase && intentId && session.metadata?.is_gift !== "true") {
+    if (user.email && user.email.toLowerCase() === buyerEmail?.trim().toLowerCase()) {
+      await admin
+        .from("purchases")
+        .update({ fan_id: user.id })
+        .eq("stripe_payment_intent_id", intentId)
+        .is("fan_id", null);
+    }
+    const { data: owned } = await admin
+      .from("purchases")
+      .select("id")
+      .eq("stripe_payment_intent_id", intentId)
+      .eq("fan_id", user.id)
+      .limit(1);
+    inLibrary = Boolean(owned && owned.length > 0);
+  }
+
+  if (user && inLibrary && !searchParams.receipt) {
     const params = new URLSearchParams({ session_id: sessionId });
     if (albumId) params.set("album", albumId);
     else if (trackId) params.set("bought", trackId);
@@ -234,7 +264,7 @@ export default async function SuccessPage({
               <span className="font-display text-base">{track.title}</span>
               {track.releaseAt ? (
                 <p className="font-mono text-xs text-flame">
-                  Pre-ordered — unlocks in your library on {formatReleaseDate(track.releaseAt)}.
+                  Pre-ordered — unlocks {inLibrary ? "in your library" : "on this page"} on {formatReleaseDate(track.releaseAt)}.
                 </p>
               ) : track.downloadUrl ? (
                 <>
@@ -257,7 +287,7 @@ export default async function SuccessPage({
           ))}
         </div>
         <p className="font-mono text-xs text-paper/50 mb-10">
-          These links expire in an hour — bookmark this page to get fresh ones anytime.
+          These links expire in an hour — {isGuestPurchase ? "we emailed you a link to this page, so you can get fresh ones anytime." : "bookmark this page to get fresh ones anytime."}
         </p>
 
         {!user && <AccountPrompt buyerEmail={buyerEmail} />}
@@ -349,10 +379,17 @@ export default async function SuccessPage({
       ) : preorderReleaseAt ? (
         <div className="border border-flame/40 rounded-lg p-6 mb-10 bg-flame/5">
           <p className="text-paper/80">
-            You&apos;re pre-ordered! The full song unlocks in{" "}
-            <Link href="/library" className="text-gold underline">
-              My Music
-            </Link>{" "}
+            You&apos;re pre-ordered! The full song unlocks{" "}
+            {inLibrary ? (
+              <>
+                in{" "}
+                <Link href="/library" className="text-gold underline">
+                  My Music
+                </Link>
+              </>
+            ) : (
+              "on this page (we emailed you the link)"
+            )}{" "}
             on {formatReleaseDate(preorderReleaseAt)}.
           </p>
         </div>
@@ -367,7 +404,7 @@ export default async function SuccessPage({
             Download track
           </a>
           <p className="font-mono text-xs text-paper/50">
-            This link expires in an hour — bookmark this page to get a fresh one anytime.
+            This link expires in an hour — {isGuestPurchase ? "we emailed you a link to this page, so you can get a fresh one anytime." : "bookmark this page to get a fresh one anytime."}
           </p>
         </div>
       ) : (

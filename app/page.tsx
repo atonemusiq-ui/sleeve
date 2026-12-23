@@ -265,13 +265,12 @@ export default async function StorefrontPage() {
       {features.radio && <RadioHero previewTrack={previewTrack} />}
 
       {/* Fyby TV (Phase 10): premieres, What's New, and How-To videos. */}
-      {features.tv && <FybyTV videos={tvVideos} isLoggedIn={Boolean(user)} />}
+      {features.tv && <FybyTV videos={tvVideos} />}
 
       {!user && normalizedTracks.length > 0 && (
         <FeaturedTracks
           tracks={normalizedTracks.slice(0, 3)}
           startCheckout={startCheckout}
-          isLoggedIn={Boolean(user)}
         />
       )}
 
@@ -308,7 +307,6 @@ export default async function StorefrontPage() {
           tracks={normalizedTracks}
           startCheckout={startCheckout}
           startAlbumCheckout={startAlbumCheckout}
-          isLoggedIn={Boolean(user)}
           albumByTrackId={albumByTrackId}
           albumTrackCounts={albumTrackCounts}
           blockedTrackIds={blockedTrackIds}

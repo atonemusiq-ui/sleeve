@@ -25,11 +25,9 @@ type FeaturedTrack = {
 export default function FeaturedTracks({
   tracks,
   startCheckout,
-  isLoggedIn,
 }: {
   tracks: FeaturedTrack[];
   startCheckout: (formData: FormData) => void;
-  isLoggedIn: boolean;
 }) {
   if (tracks.length === 0) return null;
   const t = getT();
@@ -92,7 +90,7 @@ export default function FeaturedTracks({
                   type="submit"
                   className="font-mono text-xs px-3 py-1.5 rounded border border-gold/40 text-gold hover:bg-gold/10"
                 >
-                  {isLoggedIn ? t("store.buySong") : t("store.logInToBuy")}
+                  {t("store.buySong")}
                 </button>
               </form>
               </UnlessOwned>

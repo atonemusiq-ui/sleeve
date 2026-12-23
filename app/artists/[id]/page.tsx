@@ -536,7 +536,7 @@ export default async function ArtistPage({
                         </ol>
                         <div className="mt-3 flex flex-wrap items-center gap-3">
                           {album.buyable ? (
-                            <BuyAlbumForm albumId={album.id} priceCents={album.price_cents} isLoggedIn={Boolean(user)} />
+                            <BuyAlbumForm albumId={album.id} priceCents={album.price_cents} />
                           ) : !(artist as any).is_active ? (
                             <span className="font-mono text-[11px] text-rust">{t("artist.buyingOff")}</span>
                           ) : (
@@ -679,7 +679,6 @@ export default async function ArtistPage({
                             <BuyAlbumForm
                               albumId={album.id}
                               priceCents={album.price_cents}
-                              isLoggedIn={Boolean(user)}
                               compact
                               label={`buy the full album for $${(album.price_cents / 100).toFixed(2)}`}
                             />

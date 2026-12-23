@@ -23,20 +23,7 @@ export async function GET(req: Request, { params }: { params: { trackId: string 
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    // Lands at the top level (not inside the iframe, since this whole
-    // navigation already broke out), so a normal full-page login works fine.
-    // `next` sends them back to the widget page itself — not straight back
-    // through this route — since the widget still has its own Buy link they
-    // can click once they're signed in.
-    return NextResponse.redirect(
-      `${siteUrl}/login?message=${encodeURIComponent(
-        "Log in or sign up to buy this track."
-      )}&next=${encodeURIComponent(`/embed/${params.trackId}`)}`
-    );
-  }
-
-  const result = await createTrackCheckoutSession(params.trackId, user.id);
+  const result = await createTrackCheckoutSession(params.trackId, user?.id ?? null);
 
   if ("error" in result) {
     return NextResponse.redirect(

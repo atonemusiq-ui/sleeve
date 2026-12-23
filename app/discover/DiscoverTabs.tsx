@@ -294,7 +294,7 @@ function DiscoverTile({
                 type="submit"
                 className="font-mono text-xs px-3 py-1.5 rounded border border-gold/40 text-gold hover:bg-gold/10"
               >
-                {isLoggedIn ? "Buy this song" : "Log in to buy"}
+                Buy this song
               </button>
             </form>
             </UnlessOwned>

@@ -20,7 +20,7 @@ export default async function TvPage() {
 
   return (
     <main className="max-w-5xl lg:max-w-6xl xl:max-w-7xl mx-auto px-6 lg:px-8 py-10">
-      <FybyTV videos={videos} isLoggedIn={Boolean(user)} />
+      <FybyTV videos={videos} />
     </main>
   );
 }

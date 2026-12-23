@@ -18,7 +18,8 @@ export type CheckoutSessionResult = { url: string } | { error: string };
 // than maintaining two copies that could drift.
 export async function createTrackCheckoutSession(
   trackId: string,
-  userId: string,
+  // null for a guest buying without an account.
+  userId: string | null,
   opts?: {
     // "This is a gift" toggle on the Buy form (app/artists/[id]/BuyTrackForm.tsx).
     // Carried through Stripe metadata so the webhook (app/api/webhooks/stripe/
@@ -50,7 +51,7 @@ export async function createTrackCheckoutSession(
   // widget or a bookmarked artist link a fan still has lying around, even
   // though the storefront/artist-page queries already keep it from being
   // discoverable in the first place.
-  if ((track as any).artists?.is_active === false) {
+  if ((track as any).artists?.is_active !== true) {
     return { error: "This track isn't available for purchase right now." };
   }
 
@@ -125,7 +126,7 @@ export async function createTrackCheckoutSession(
     cancel_url: `${siteUrl}/`,
     metadata: {
       track_id: track.id,
-      fan_id: userId,
+      ...(userId ? { fan_id: userId } : {}),
       amount_cents: String(amountCents),
       platform_fee_cents: String(platformFeeCents),
       artist_payout_cents: String(artistPayoutCents),

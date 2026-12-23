@@ -33,45 +33,23 @@ export async function startCheckout(formData: FormData) {
   const rawReferredBy = formData.get("referredByFanId") as string | null;
   const referredByFanId = rawReferredBy && isUuid(rawReferredBy) ? rawReferredBy : null;
 
-  // Where to send someone back to once they've logged in or signed up — the
-  // artist page they were buying from (app/artists/[id]/BuyTrackForm.tsx's
-  // returnTo), including a ?ref= referral token if that's how they got
-  // here. Without this, a first-time buyer arriving via a referral link
-  // would hit the login wall below, land back on the homepage after
-  // signing up, and lose the referral entirely. Only a same-origin path is
-  // accepted — anything else (a missing value, a full URL, a
-  // protocol-relative "//host" trying to hop origins) falls back to "/".
-  const rawReturnTo = formData.get("returnTo") as string | null;
-  const returnTo =
-    rawReturnTo && rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//") ? rawReturnTo : "/";
-
+  // No account needed: a guest pays with just an email at Stripe, gets the
+  // song on /success, and is emailed that same link (sendGuestPurchaseEmail
+  // in lib/email.ts). A logged-in buyer's id is recorded so the purchase
+  // lands in their library.
   const supabase = createClient();
-
-  // Buying requires an account now — that's what lets a completed purchase
-  // show up in the buyer's own "My Music" library (app/library/page.tsx)
-  // instead of only being reachable via the one-time /success link. Bounce
-  // to login with a `next` back to the storefront so they land somewhere
-  // with a working Buy button once they're signed in.
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect(
-      `/login?message=${encodeURIComponent(
-        "Log in or sign up to buy this track."
-      )}&next=${encodeURIComponent(returnTo)}`
-    );
-  }
 
   // Session creation itself (track lookup, cover-compliance gate, split math,
   // Stripe session) lives in lib/checkoutSession.ts so it's shared with the
   // embed widget's bounce route (app/embed/buy/[trackId]/route.ts) — see that
   // file's comment for why the embed path needs a plain HTTP redirect
   // instead of a redirect() thrown from inside a server action.
-  const result = await createTrackCheckoutSession(trackId, user.id, {
+  const result = await createTrackCheckoutSession(trackId, user?.id ?? null, {
     giftRecipientEmail,
-    referredByFanId: referredByFanId && referredByFanId !== user.id ? referredByFanId : null,
+    referredByFanId: referredByFanId && referredByFanId !== user?.id ? referredByFanId : null,
   });
 
   if ("error" in result) {
@@ -90,7 +68,7 @@ export async function startCheckout(formData: FormData) {
 // that could drift from it.
 export async function startAlbumCheckout(formData: FormData) {
   const albumId = formData.get("albumId") as string;
-  // Same-origin path to come back to after logging in or canceling (the
+  // Same-origin path to come back to after canceling (the
   // artist page's Buy album button sends one; the home page doesn't).
   const rawReturnTo = formData.get("returnTo") as string | null;
   const returnTo =
@@ -101,14 +79,6 @@ export async function startAlbumCheckout(formData: FormData) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect(
-      `/login?message=${encodeURIComponent(
-        "Log in or sign up to buy this album."
-      )}&next=${encodeURIComponent(returnTo)}`
-    );
-  }
 
   const { data: album, error } = await supabase
     .from("albums")
@@ -123,7 +93,7 @@ export async function startAlbumCheckout(formData: FormData) {
   // See the matching check in lib/checkoutSession.ts — a canceled artist
   // (app/actions/artist.ts's setArtistActive) shouldn't be buyable via a
   // stale link even though the storefront already hides them.
-  if ((album as any).artists?.is_active === false) {
+  if ((album as any).artists?.is_active !== true) {
     throw new Error("This album isn't available for purchase right now.");
   }
 
@@ -196,7 +166,7 @@ export async function startAlbumCheckout(formData: FormData) {
     cancel_url: `${siteUrl}${returnTo}`,
     metadata: {
       album_id: album.id,
-      fan_id: user.id,
+      ...(user ? { fan_id: user.id } : {}),
       amount_cents: String(amountCents),
       platform_fee_cents: String(platformFeeCents),
       artist_payout_cents: String(artistPayoutCents),

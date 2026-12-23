@@ -43,7 +43,6 @@ export default function StorefrontGrid({
   tracks,
   startCheckout,
   startAlbumCheckout,
-  isLoggedIn,
   albumByTrackId,
   albumTrackCounts,
   blockedTrackIds,
@@ -53,7 +52,6 @@ export default function StorefrontGrid({
   tracks: Track[];
   startCheckout: (formData: FormData) => void;
   startAlbumCheckout: (formData: FormData) => void;
-  isLoggedIn: boolean;
   albumByTrackId: Record<string, AlbumRef>;
   albumTrackCounts: Record<string, number>;
   // Cover songs pending the original songwriter/producer credit (see
@@ -130,7 +128,6 @@ export default function StorefrontGrid({
   const tileProps = {
     startCheckout,
     startAlbumCheckout,
-    isLoggedIn,
     albumByTrackId,
     albumTrackCounts,
     blockedSet,
@@ -186,7 +183,6 @@ export default function StorefrontGrid({
 type TileProps = {
   startCheckout: (formData: FormData) => void;
   startAlbumCheckout: (formData: FormData) => void;
-  isLoggedIn: boolean;
   albumByTrackId: Record<string, AlbumRef>;
   albumTrackCounts: Record<string, number>;
   blockedSet: Set<string>;
@@ -278,7 +274,6 @@ function TrackTile({
   track,
   startCheckout,
   startAlbumCheckout,
-  isLoggedIn,
   albumByTrackId,
   albumTrackCounts,
   blockedSet,
@@ -380,12 +375,8 @@ function TrackTile({
                 className="font-mono text-xs px-3 py-1.5 rounded border border-gold/40 text-gold hover:bg-gold/10"
               >
                 {isPreorder(track.release_at)
-                  ? isLoggedIn
-                    ? t("store.preorder")
-                    : t("store.logInToPreorder")
-                  : isLoggedIn
-                  ? t("store.buySong")
-                  : t("store.logInToBuy")}
+                  ? t("store.preorder")
+                  : t("store.buySong")}
               </button>
             </form>
             </UnlessOwned>
@@ -407,7 +398,7 @@ function TrackTile({
                   type="submit"
                   className="font-mono text-xs px-3 py-1.5 rounded bg-gold text-ink font-medium hover:opacity-90"
                 >
-                  {isLoggedIn ? t("store.buyAlbum") : t("store.logInToBuy")}
+                  {t("store.buyAlbum")}
                 </button>
               </form>
             </div>

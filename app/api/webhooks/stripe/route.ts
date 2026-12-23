@@ -6,8 +6,9 @@ import { createNotification } from "@/lib/notifications";
 import { PREMIERE_TIERS, isPremiereTier } from "@/lib/radio";
 import { videoPremiereWindow } from "@/lib/fybyTvServer";
 import { premiereWindow } from "@/lib/radioPremiere";
-import { sendArtistSaleEmail, sendGiftClaimEmail } from "@/lib/email";
+import { sendArtistSaleEmail, sendGiftClaimEmail, sendGuestPurchaseEmail } from "@/lib/email";
 import { siteOrigin } from "@/lib/siteUrl";
+import { formatReleaseDate, isPreorder } from "@/lib/preorder";
 import { LICENSE_TIERS, isLicenseTier } from "@/lib/licensing";
 import { handleVendorCheckout, reverseVendorPodOrders } from "@/lib/vendorOrders";
 import { handleVendorBookingCheckout } from "@/lib/vendorBookings";
@@ -49,6 +50,32 @@ async function emailArtistAboutSale(
     });
   } catch (err: any) {
     console.error("Failed to email artist about sale:", err.message);
+  }
+}
+
+// Emails a guest buyer (no account) the link to play and download what they
+// bought. Best-effort, like the artist's sale email above.
+async function emailGuestTheirMusic(
+  supabase: Supabase,
+  sessionId: string,
+  to: string,
+  artistUserId: string | null,
+  item: { title: string; isAlbum: boolean; releaseAt: string | null }
+) {
+  try {
+    const { data: profile } = artistUserId
+      ? await supabase.from("profiles").select("display_name").eq("id", artistUserId).maybeSingle()
+      : { data: null };
+    await sendGuestPurchaseEmail({
+      to,
+      itemTitle: item.title,
+      artistName: (profile as any)?.display_name ?? "the artist",
+      isAlbum: item.isAlbum,
+      releaseDate: item.releaseAt && isPreorder(item.releaseAt) ? formatReleaseDate(item.releaseAt) : null,
+      musicUrl: `${siteOrigin()}/success?session_id=${encodeURIComponent(sessionId)}`,
+    });
+  } catch (err: any) {
+    console.error("Failed to email guest their music:", err.message);
   }
 }
 
@@ -914,7 +941,8 @@ export async function POST(req: Request) {
     // between. A session created before plans shipped has none, and falls
     // back to Free -- the rate every one of those was actually charged at.
     const purchasePlan = planOf(session.metadata?.plan);
-    const buyerEmail = session.customer_details?.email ?? null;
+    // Lowercased so it matches the (lowercase) email on an account made later.
+    const buyerEmail = session.customer_details?.email?.trim().toLowerCase() ?? null;
     const buyerPhone = session.customer_details?.phone ?? null;
     const paymentIntentId =
       typeof session.payment_intent === "string" ? session.payment_intent : null;
@@ -1087,6 +1115,15 @@ export async function POST(req: Request) {
         }
       }
 
+      // Bought without an account: email them the way back to their music.
+      if (!fanId && buyerEmail) {
+        await emailGuestTheirMusic(supabase, session.id, buyerEmail, artistUserId, {
+          title: (album as any).title ?? "your album",
+          isAlbum: true,
+          releaseAt: null,
+        });
+      }
+
       if (artistUserId) {
         await createNotification(supabase, {
           userId: artistUserId,
@@ -1124,9 +1161,8 @@ export async function POST(req: Request) {
       .from("purchases")
       .insert({
         track_id: trackId,
-        // Checkout requires login now (see app/actions/checkout.ts), so this
-        // should always be present — but stay tolerant of null in case an
-        // older/anonymous session's checkout completes after this deploy.
+        // Null for a guest who bought without an account; signing up later
+        // with the same email claims it (app/actions/auth.ts).
         // For a gift, deliberately left null instead of the buyer's own
         // fan_id: the buyer paid, but shouldn't get streaming access to a
         // track they bought for someone else. The recipient's own fan_id
@@ -1175,7 +1211,7 @@ export async function POST(req: Request) {
     // straight to a Stripe-onboarded contributor above.
     const { data: track, error: trackError } = await supabase
       .from("tracks")
-      .select("title, artists ( id, user_id, stripe_account_id )")
+      .select("title, release_at, artists ( id, user_id, stripe_account_id )")
       .eq("id", trackId)
       .single();
 
@@ -1214,6 +1250,15 @@ export async function POST(req: Request) {
       } catch (emailErr: any) {
         console.error("Failed to send gift claim email:", emailErr.message);
       }
+    }
+
+    // Bought without an account: email them the way back to their music.
+    if (!fanId && !isGift && buyerEmail) {
+      await emailGuestTheirMusic(supabase, session.id, buyerEmail, artistUserId, {
+        title: (track as any)?.title ?? "your song",
+        isAlbum: false,
+        releaseAt: (track as any)?.release_at ?? null,
+      });
     }
 
     if (trackError || !artistStripeAccountId) {

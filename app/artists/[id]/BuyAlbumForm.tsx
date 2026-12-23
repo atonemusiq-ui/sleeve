@@ -6,17 +6,15 @@ import { useT } from "@/app/I18nProvider";
 // "Buy album" on the artist page (app/artists/[id]/page.tsx): the big button
 // on each album card, and the small "buy the full album" link under every
 // song that's on an album (compact). Sends this page as returnTo so a fan
-// who has to log in first, or cancels at Stripe, comes back here.
+// who cancels at Stripe comes back here.
 export default function BuyAlbumForm({
   albumId,
   priceCents,
-  isLoggedIn,
   compact = false,
   label,
 }: {
   albumId: string;
   priceCents: number;
-  isLoggedIn: boolean;
   compact?: boolean;
   label?: string;
 }) {
@@ -40,7 +38,7 @@ export default function BuyAlbumForm({
           type="submit"
           className="font-mono text-sm px-4 py-2 rounded-lg bg-gold text-ink font-medium hover:opacity-90"
         >
-          {isLoggedIn ? `${t("store.buyAlbum")} · ${price}` : `${t("store.logInToBuy")} · ${price}`}
+          {`${t("store.buyAlbum")} · ${price}`}
         </button>
       )}
     </form>
